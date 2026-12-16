@@ -95,9 +95,10 @@ export function setTheme(choice: ThemeChoice): void {
 }
 
 /**
- * Rétablit le choix mémorisé si la page n'en porte aucun (React peut retirer
- * l'attribut au remontage de développement). Ne touche pas à un choix déjà
- * appliqué : il reste valable même si le stockage est indisponible.
+ * Rétablit le choix mémorisé si la page n'en porte aucun (par prudence si
+ * l'attribut posé par le script d'en-tête a disparu, par exemple au remontage
+ * de développement de React). Ne touche pas à un choix déjà appliqué : il
+ * reste valable même si le stockage est indisponible.
  */
 export function restoreStoredTheme(
   root: HTMLElement = document.documentElement,
@@ -107,7 +108,9 @@ export function restoreStoredTheme(
 
 /**
  * Abonnement pour useSyncExternalStore : changements faits dans cet onglet
- * (applyTheme) et dans un autre onglet (événement « storage »).
+ * (applyTheme) et dans un autre onglet (événement « storage »). L'abonnement
+ * n'existe que là où ThemeSelector est monté (le profil) : une autre page
+ * déjà ouverte garde son thème jusqu'au rechargement.
  */
 export function subscribeToTheme(onChange: () => void): () => void {
   listeners.add(onChange);

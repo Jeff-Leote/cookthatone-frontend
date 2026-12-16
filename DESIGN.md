@@ -148,6 +148,8 @@ Il s'active quand le système demande un thème clair en « Automatique » (`@me
 
 Le voile des dialogs (`backdrop:bg-black/60`) reste sombre dans les deux thèmes.
 
+Le choix manuel se fait **uniquement dans le profil** (section « Apparence »). Il n'y a volontairement pas d'accès rapide dans la navigation : un contrôle compact à trois icônes ne signalerait l'état actif que par la couleur, ce qui est insuffisant, et il doublerait le profil. La barre du navigateur sur mobile (`theme-color`) suit le système, pas le choix manuel.
+
 ### Named Rules
 
 **La Règle du Marqueur.** Le lime n'apparaît que là où l'utilisateur peut agir ou doit regarder. Sur une page donnée, il occupe ≤10 % de la surface visible. Sa rareté est son signal.
