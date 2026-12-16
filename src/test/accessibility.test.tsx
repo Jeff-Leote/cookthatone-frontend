@@ -5,6 +5,7 @@ import { AuthForm } from "@/components/auth/AuthForm";
 import { ImportFromUrl } from "@/components/recipes/import/ImportFromUrl";
 import { WEB_REVIEW_LABELS } from "@/components/recipes/import/ImportFromUrl";
 import { RecipeDraftReview } from "@/components/recipes/import/RecipeDraftReview";
+import ProfilePage from "@/app/(app)/profile/page";
 import type { ImportDraft } from "@/lib/types";
 
 vi.mock("next/navigation", () => ({
@@ -15,6 +16,13 @@ vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({
     login: vi.fn(),
     register: vi.fn(),
+    logout: vi.fn(),
+    user: {
+      id: "u1",
+      email: "jeanne@exemple.fr",
+      pseudo: "Jeanne",
+      createdAt: "2026-01-15T10:00:00.000Z",
+    },
   }),
 }));
 
@@ -101,5 +109,16 @@ describe("Accessibilité (axe-core)", () => {
       rules: { "color-contrast": { enabled: false } },
     });
     expect(results.violations).toHaveLength(0);
+  });
+
+  it("profil, section Apparence : aucune violation", async () => {
+    const { container } = render(<ProfilePage />);
+    const results = await axe(container, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(results.violations).toHaveLength(0);
+    expect(
+      container.querySelector('[role="radiogroup"][aria-labelledby]'),
+    ).not.toBeNull();
   });
 });

@@ -4,12 +4,23 @@
  * Design tokens — alignés sur les maquettes (§4.1 du dossier CDA) :
  * accent lime sur fond noir, Outfit (titres) / Inter (corps).
  *
- * Deux thèmes qui suivent le réglage du système (prefers-color-scheme) :
- * tout se joue en CSS, sans script, sans stockage, sans bouton, donc sans
- * clignotement au chargement. Le sombre est la valeur par défaut ; le clair
- * redéfinit les mêmes jetons (un seul --accent, dont la valeur change : le
- * lime #c8ff3e est illisible sur fond clair, le thème clair prend un vert plus
- * foncé de la même famille).
+ * Deux thèmes, trois choix : « Automatique » (par défaut, suit le réglage du
+ * système via prefers-color-scheme), « Clair » et « Sombre » (choix manuel,
+ * mémorisé). Le choix est un attribut data-theme posé sur <html> par un script
+ * de <head> avant le premier affichage (src/lib/theme-script.ts) ; sans
+ * attribut, c'est « Automatique ». Le sombre est la valeur par défaut ; le
+ * clair redéfinit les mêmes jetons (un seul --accent, dont la valeur change :
+ * le lime #c8ff3e est illisible sur fond clair, le thème clair prend un vert
+ * plus foncé de la même famille).
+ *
+ * Les jetons sombres sont un seul bloc (:root, qui sert aussi à
+ * [data-theme="dark"]). Les jetons clairs figurent deux fois (bloc
+ * prefers-color-scheme réservé à « Automatique », bloc [data-theme="light"]
+ * pour « Clair ») : CSS ne permet pas de partager un bloc entre une media
+ * query et un sélecteur d'attribut. Un test (src/lib/__tests__/theme-css.test.ts)
+ * vérifie que les deux copies sont identiques. color-scheme (contrôles et
+ * barres de défilement) suit le choix explicite ; en « Automatique », la règle
+ * html ci-dessous (light dark) garde le comportement d'origine.
  *
  * Contrastes mesurés (WCAG 2.1, luminance relative sRGB ; teintes = couleur à
  * 10 ou 15 % d'opacité composée sur la surface, comme Tailwind la rend).
@@ -40,7 +51,8 @@
  *   - placeholder (texte secondaire à 60 % d'opacité, classe des composants) :
  *     3.32–3.44:1 en sombre, 2.79–2.90:1 en clair, sous les 4.5:1.
  */
-:root {
+:root,
+:root[data-theme="dark"] {
   --background: #0a0a0a;
   --surface: #141414;
   --surface-raised: #1a1a1a;
@@ -56,8 +68,9 @@
   --focus-ring: #c8ff3e;
 }
 
+/* « Automatique » seulement : sans choix explicite, le système décide. */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme]) {
     --background: #fafafa;
     --surface: #ffffff;
     --surface-raised: #f4f4f5;
@@ -72,6 +85,27 @@
     --success: #166534;
     --focus-ring: #3f6212;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #f4f4f5;
+  --foreground: #0a0a0a;
+  --foreground-secondary: #52525b;
+  --border: #d4d4d8;
+  --border-strong: #8c8c95;
+  --accent: #3f6212;
+  --accent-foreground: #ffffff;
+  --danger: #b91c1c;
+  --danger-foreground: #ffffff;
+  --success: #166534;
+  --focus-ring: #3f6212;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {

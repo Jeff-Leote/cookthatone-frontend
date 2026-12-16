@@ -92,13 +92,13 @@ components:
 
 CookthatOne est un outil de cuisine, pas une vitrine. Son identité visuelle part d'un carnet de notes professionnel : des pages où seul l'essentiel tranche (sombres ou claires selon le système), un accent réservé aux actions qui méritent l'attention (lime sur fond sombre, vert foncé sur fond clair), une typographie structurée qui organise l'information sans l'habiller. L'interface s'efface derrière les données de l'utilisateur — ses recettes, son stock, sa semaine.
 
-Le système a deux thèmes qui suivent le réglage du système (`prefers-color-scheme`), sans bouton ni stockage : tout se joue en CSS, donc sans clignotement au chargement. Le sombre est la valeur par défaut : un fond #0a0a0a et des surfaces #141414 / #1a1a1a créent une hiérarchie lisible sans avoir recours aux ombres. Le clair redéfinit les mêmes jetons (fond #fafafa, surfaces #ffffff / #f4f4f5). L'accent (lime #c8ff3e en sombre, vert foncé #3f6212 en clair) fonctionne comme un marqueur sur le carnet : il n'apparaît que sur les éléments actifs et les appels à l'action, et sa rareté en fait le signal.
+Le système a deux thèmes et trois choix : « Automatique » (par défaut, suit le réglage du système, `prefers-color-scheme`), « Clair » et « Sombre ». Le choix manuel est mémorisé dans le navigateur (`localStorage`, clé `cto-theme`) et posé en attribut `data-theme` sur `<html>` par un petit script de `<head>`, avant le premier affichage, donc sans clignotement ; « Automatique » ne pose aucun attribut. Le sombre est la valeur par défaut : un fond #0a0a0a et des surfaces #141414 / #1a1a1a créent une hiérarchie lisible sans avoir recours aux ombres. Le clair redéfinit les mêmes jetons (fond #fafafa, surfaces #ffffff / #f4f4f5). L'accent (lime #c8ff3e en sombre, vert foncé #3f6212 en clair) fonctionne comme un marqueur sur le carnet : il n'apparaît que sur les éléments actifs et les appels à l'action, et sa rareté en fait le signal.
 
 Les composants sont épurés mais humains : coins arrondis modérés (8-12 px), corps en Inter pour la lisibilité dense, titres en Outfit pour signaler la structure. Aucune ombre portée, pas de dégradé, pas d'animation décorative — uniquement des retours d'état brefs sur les éléments interactifs.
 
 **Key Characteristics:**
 
-- Deux thèmes qui suivent le système : fond quasi-noir ou quasi-blanc, surfaces légèrement surélevées par la luminosité
+- Deux thèmes (suit le système par défaut, choix manuel mémorisé) : fond quasi-noir ou quasi-blanc, surfaces légèrement surélevées par la luminosité
 - Accent unique (lime en sombre, vert foncé en clair), réservé aux actions et aux indicateurs de focus
 - Zéro ombre portée : la profondeur est tonale, pas physique
 - Mobile-first, dense mais lisible, cibles 44 px minimum
@@ -129,7 +129,7 @@ Palette monochrome à accent unique : le lime #c8ff3e (thème sombre) ou son éq
 
 ### Thème clair
 
-Il s'active quand le système demande un thème clair (`@media (prefers-color-scheme: light)` dans `globals.css`) et redéfinit les mêmes jetons : aucun composant ne change. Contrastes mesurés (WCAG 2.1) sur le fond, sauf mention.
+Il s'active quand le système demande un thème clair en « Automatique » (`@media (prefers-color-scheme: light)` appliqué à `:root:not([data-theme])` dans `globals.css`), ou quand l'utilisateur choisit « Clair » (`:root[data-theme="light"]`, mêmes valeurs). « Sombre » (`:root[data-theme="dark"]`) reprend les jetons de `:root`. Le choix se fait dans le profil, section « Apparence » (groupe de trois boutons radio). Le thème redéfinit les mêmes jetons : aucun composant ne change. Contrastes mesurés (WCAG 2.1) sur le fond, sauf mention.
 
 | Jeton                  | Valeur  | Rôle et contraste                                                       |
 | ---------------------- | ------- | ----------------------------------------------------------------------- |
@@ -147,6 +147,8 @@ Il s'active quand le système demande un thème clair (`@media (prefers-color-sc
 | `focus-ring`           | #3f6212 | Anneau de focus, 6,78:1                                                 |
 
 Le voile des dialogs (`backdrop:bg-black/60`) reste sombre dans les deux thèmes.
+
+Le choix manuel se fait **uniquement dans le profil** (section « Apparence »). Il n'y a volontairement pas d'accès rapide dans la navigation : un contrôle compact à trois icônes ne signalerait l'état actif que par la couleur, ce qui est insuffisant, et il doublerait le profil. La barre du navigateur sur mobile (`theme-color`) suit le système, pas le choix manuel.
 
 ### Named Rules
 
@@ -257,5 +259,5 @@ Composant `<dialog>` natif (`showModal()`). Fond `surface` (`#141414`), bordure 
 - **Don't** descendre en dessous de 12px pour le texte, même pour les métadonnées ou les labels de tableau.
 - **Don't** utiliser des emoji dans l'interface — uniquement des icônes SVG Lucide React avec `aria-hidden="true"`.
 - **Don't** mettre du texte lime (#c8ff3e) sur fond blanc ou surface claire — contraste insuffisant ; le thème clair utilise le vert plus foncé #3f6212 via le même jeton `--accent`.
-- **Don't** figer une couleur en dur dans un composant, ni ajouter un bouton ou un script de thème : seuls les jetons de `globals.css` portent les couleurs, et le thème suit le système.
+- **Don't** figer une couleur en dur dans un composant, ni ajouter une couleur propre à un thème : seuls les jetons de `globals.css` portent les couleurs. Le seul script du thème est celui de `<head>` (`src/lib/theme-script.ts`), le seul endroit autorisé à injecter du HTML brut.
 - **Don't** utiliser `window.confirm()` — toujours `ConfirmDialog` avec description de ce qui sera perdu.

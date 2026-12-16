@@ -5,6 +5,7 @@ import { User } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
+import { ThemeSelector } from "@/components/theme/ThemeSelector";
 import { useAuth } from "@/lib/auth-context";
 
 export default function ProfilePage() {
@@ -62,6 +63,16 @@ export default function ProfilePage() {
             Se déconnecter
           </Button>
         </div>
+      </Card>
+
+      <Card className="max-w-md">
+        <h2
+          id="appearance-title"
+          className="font-heading text-lg font-medium mb-5"
+        >
+          Apparence
+        </h2>
+        <ThemeSelector labelledBy="appearance-title" />
       </Card>
 
       <Card className="max-w-md">
