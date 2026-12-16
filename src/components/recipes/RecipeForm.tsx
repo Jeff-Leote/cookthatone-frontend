@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Link2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
@@ -335,6 +335,21 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
             {isEdit ? "Modifier la recette" : "Nouvelle recette"}
           </h1>
         </div>
+
+        {!isEdit && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+            <p className="min-w-0 flex-1 text-sm text-foreground-secondary">
+              Tu as l&apos;adresse d&apos;une recette en ligne ? Importe-la au
+              lieu de la saisir.
+            </p>
+            <Link
+              href="/recipes/import"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-surface-raised px-4 py-3 text-sm font-medium text-foreground hover:border-border-strong"
+            >
+              <Link2 size={16} aria-hidden="true" /> Importer depuis un lien
+            </Link>
+          </div>
+        )}
 
         {error && (
           <p

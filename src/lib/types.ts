@@ -108,3 +108,68 @@ export interface ShoppingList {
   createdAt: string;
   items?: ShoppingItem[];
 }
+
+// Import de recette. Le brouillon est le contrat commun entre une source
+// (adresse web aujourd'hui, voix demain) et l'écran de relecture.
+export interface ImportDraftIngredient {
+  // Ingrédient du catalogue rapproché ; null quand il reste à créer.
+  ingredientId: string | null;
+  // null quand la source ne donne pas de quantité : l'utilisateur la complète.
+  quantity: number | null;
+  unit: Unit;
+  name: string;
+  // Ligne telle que lue dans la source.
+  rawText: string;
+  toCreate: boolean;
+  unitMismatch: boolean;
+}
+
+export interface ImportDraftStep {
+  stepOrder: number;
+  instruction: string;
+}
+
+export interface ImportDraft {
+  title: string;
+  description?: string;
+  servings?: number;
+  prepTimeMin?: number;
+  cookTimeMin?: number;
+  sourceUrl?: string;
+  ingredients: ImportDraftIngredient[];
+  steps: ImportDraftStep[];
+}
+
+export interface ImportQuota {
+  limit: number;
+  remaining: number;
+}
+
+export interface ImportPreview {
+  draft: ImportDraft;
+  warnings: string[];
+  quota: ImportQuota;
+}
+
+// Une ligne désigne son ingrédient par `ingredientId` OU par `name`, jamais les deux.
+export interface ImportConfirmIngredient {
+  ingredientId?: string;
+  name?: string;
+  quantity: number;
+  unit: Unit;
+}
+
+export interface ImportConfirmPayload {
+  title: string;
+  description?: string;
+  servings?: number;
+  prepTimeMin?: number;
+  cookTimeMin?: number;
+  sourceUrl?: string;
+  ingredients: ImportConfirmIngredient[];
+  steps?: { stepOrder: number; instruction: string }[];
+}
+
+export interface ImportConfirmResult extends Recipe {
+  createdIngredients: { id: string; name: string }[];
+}
