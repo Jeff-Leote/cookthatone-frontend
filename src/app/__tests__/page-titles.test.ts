@@ -11,6 +11,7 @@
 import { metadata as dashboardMeta } from "../(app)/dashboard/layout";
 import { metadata as recipesMeta } from "../(app)/recipes/layout";
 import { metadata as newRecipeMeta } from "../(app)/recipes/new/page";
+import { metadata as importRecipeMeta } from "../(app)/recipes/import/page";
 import { metadata as ingredientsMeta } from "../(app)/recipes/ingredients/layout";
 import { metadata as recipeDetailMeta } from "../(app)/recipes/[id]/layout";
 import { metadata as editRecipeMeta } from "../(app)/recipes/[id]/edit/layout";
@@ -23,6 +24,7 @@ const allMeta = [
   { route: "/dashboard", meta: dashboardMeta },
   { route: "/recipes", meta: recipesMeta },
   { route: "/recipes/new", meta: newRecipeMeta },
+  { route: "/recipes/import", meta: importRecipeMeta },
   { route: "/recipes/ingredients", meta: ingredientsMeta },
   { route: "/recipes/[id]", meta: recipeDetailMeta },
   { route: "/recipes/[id]/edit", meta: editRecipeMeta },
