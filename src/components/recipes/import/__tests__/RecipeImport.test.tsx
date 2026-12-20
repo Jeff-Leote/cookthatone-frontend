@@ -929,13 +929,13 @@ describe("Importer une recette : texte venu de la page", () => {
     expect(container.querySelector("script, img, b, i")).toBeNull();
   });
 
-  it("affiche le texte du serveur tel quel à l'enregistrement, sans le décoder", async () => {
-    // Limite connue : l'API remplace « & » par « &amp; » à l'enregistrement.
-    // L'écran n'invente aucun décodage : il montre ce que le serveur renvoie.
+  it("affiche le texte du serveur tel quel à l'enregistrement, esperluette comprise", async () => {
+    // L'API enregistre le texte sans entités HTML : « & » reste « & ».
+    // L'écran montre ce que le serveur renvoie, sans rien interpréter.
     mocks.importConfirm.mockResolvedValue(
       saved({
-        title: "Mac &amp; Cheese <b>",
-        createdIngredients: [{ id: "n1", name: "Sel &amp; poivre" }],
+        title: "Mac & Cheese <b>",
+        createdIngredients: [{ id: "n1", name: "Sel & poivre" }],
       }),
     );
     const user = userEvent.setup();
@@ -943,8 +943,8 @@ describe("Importer une recette : texte venu de la page", () => {
     await openReview(user);
     await save(user);
     await screen.findByRole("heading", { name: "Recette enregistrée" });
-    expect(screen.getByText(/Mac &amp; Cheese <b>/)).toBeInTheDocument();
-    expect(screen.getByText("Sel &amp; poivre")).toBeInTheDocument();
+    expect(screen.getByText(/Mac & Cheese <b>/)).toBeInTheDocument();
+    expect(screen.getByText("Sel & poivre")).toBeInTheDocument();
     expect(container.querySelector("b")).toBeNull();
   });
 });
