@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
@@ -9,6 +9,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Les copies de travail d'outils (.claude/worktrees) ne sont pas du code du projet.
+    exclude: [...configDefaults.exclude, ".claude/worktrees/**"],
   },
   resolve: {
     alias: {
