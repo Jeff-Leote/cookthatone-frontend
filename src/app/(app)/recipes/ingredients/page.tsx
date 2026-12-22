@@ -5,11 +5,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Package, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { ApiError, ingredients as ingredientsApi } from "@/lib/api";
+import { ingredients as ingredientsApi } from "@/lib/api";
 import { UNIT_LABEL } from "@/lib/format";
+import { MAX_INGREDIENT_NAME_LENGTH } from "@/lib/limits";
 import type { Ingredient, Unit } from "@/lib/types";
 import { EQUIVALENCE_EXAMPLES } from "@/lib/units";
 import { useSlowRequest } from "@/lib/useSlowRequest";
+import { apiErrorText } from "@/lib/validation-messages";
 
 const UNITS = Object.keys(UNIT_LABEL) as Unit[];
 
@@ -78,9 +80,7 @@ export default function IngredientsPage() {
       if (successTimer.current) clearTimeout(successTimer.current);
       successTimer.current = setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Une erreur est survenue.",
-      );
+      setError(apiErrorText(err, "Une erreur est survenue."));
     } finally {
       setSubmitting(false);
     }
@@ -101,11 +101,7 @@ export default function IngredientsPage() {
           current?.map((i) => (i.id === ingredient.id ? updated : i)) ?? null,
       );
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible de modifier l'unité.",
-      );
+      setError(apiErrorText(err, "Impossible de modifier l'unité."));
     } finally {
       setUpdatingId(null);
     }
@@ -137,11 +133,7 @@ export default function IngredientsPage() {
           current?.map((i) => (i.id === ingredient.id ? updated : i)) ?? null,
       );
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible de modifier l'équivalence.",
-      );
+      setError(apiErrorText(err, "Impossible de modifier l'équivalence."));
     } finally {
       setUpdatingId(null);
     }
@@ -202,6 +194,7 @@ export default function IngredientsPage() {
           </label>
           <input
             id="ingredient-name"
+            maxLength={MAX_INGREDIENT_NAME_LENGTH}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nom de l'ingrédient"

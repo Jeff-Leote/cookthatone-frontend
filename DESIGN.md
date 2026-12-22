@@ -224,6 +224,7 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 - **Error :** bordure `danger` (`#f87171`), message d'erreur en rouge (`text-xs text-danger`) avec `role="alert"`.
 - **Label :** `text-xs font-medium uppercase tracking-wide text-foreground-secondary`, toujours au-dessus.
 - **Hint :** `text-xs text-foreground-secondary`, sous le champ, disparaît en cas d'erreur.
+- **Compteur de caractères (`CharacterCount`) :** sous un texte long (description, étapes), `text-xs text-right`, affiché seulement à partir de 80 % de la borne (« 1 650 / 2 000 caractères »), en `text-foreground-secondary` puis `font-medium text-foreground` à la borne (« : limite atteinte ») et au-delà (« : N en trop »), sans couleur d'alerte. Relié au champ par `aria-describedby` ; une région `aria-live="polite"` n'annonce que le franchissement d'un seuil, jamais chaque frappe. Les bornes viennent de `src/lib/limits.ts` (mêmes valeurs que l'API).
 
 ### Cards / Containers
 

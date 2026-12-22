@@ -7,6 +7,7 @@
  */
 
 import { ApiError } from "./api";
+import { readableMessages, type MessageContext } from "./validation-messages";
 import type {
   ImportConfirmIngredient,
   ImportConfirmPayload,
@@ -22,10 +23,8 @@ export interface DraftSourceResult {
 }
 
 // Bornes de l'API (backend `recipe-import.constants.ts` et DTO de confirmation).
-export const MAX_TITLE_LENGTH = 200;
-export const MAX_DESCRIPTION_LENGTH = 2000;
-export const MAX_STEP_LENGTH = 2000;
-export const MAX_INGREDIENT_NAME_LENGTH = 120;
+// Les longueurs des textes libres sont dans `limits.ts`, partagées avec les
+// formulaires de saisie.
 export const MAX_INGREDIENTS = 100;
 export const MAX_STEPS = 100;
 export const MAX_SERVINGS = 500;
@@ -411,6 +410,7 @@ const UNCONFIRMED_MESSAGE =
 export function describeConfirmError(
   error: unknown,
   hints: ConfirmErrorHints,
+  context: MessageContext = {},
 ): ImportErrorInfo {
   if (!(error instanceof ApiError)) {
     return importError("network", UNCONFIRMED_MESSAGE);
@@ -421,7 +421,7 @@ export function describeConfirmError(
       return importError(
         "validation",
         "Le serveur refuse cette recette. Corrige ce qui suit, puis réessaie :",
-        error.messages,
+        readableMessages(error.messages, context),
       );
     case 401:
       return sessionExpiredError();

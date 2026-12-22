@@ -13,6 +13,7 @@ import { RecipeSource } from "@/components/recipes/RecipeSource";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CharacterCount } from "@/components/ui/CharacterCount";
 import { Field } from "@/components/ui/Field";
 import { recipes as recipesApi } from "@/lib/api";
 import { UNIT_LABEL } from "@/lib/format";
@@ -20,8 +21,10 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_INGREDIENT_NAME_LENGTH,
   MAX_STEP_LENGTH,
-  MAX_STEPS,
   MAX_TITLE_LENGTH,
+} from "@/lib/limits";
+import {
+  MAX_STEPS,
   buildConfirmPayload,
   describeConfirmError,
   draftToReview,
@@ -107,6 +110,7 @@ export function RecipeDraftReview({
 
   const ids = {
     title: `${uid}-title`,
+    descriptionCount: `${uid}-description-count`,
     field: (field: NumericField) => `${uid}-${field}`,
     ingredientsHeading: `${uid}-ingredients`,
     alert: `${uid}-alert`,
@@ -115,6 +119,7 @@ export function RecipeDraftReview({
     removeIngredient: (key: string) => `${uid}-rm-ing-${key}`,
     step: (key: string) => `${uid}-step-${key}`,
     removeStep: (key: string) => `${uid}-rm-step-${key}`,
+    stepCount: (key: string) => `${uid}-step-${key}-count`,
   };
 
   // L'aperçu vient d'apparaître : le titre de la relecture reçoit le focus.
@@ -255,7 +260,13 @@ export function RecipeDraftReview({
       // Le verrou reste en place : l'écran parent remplace la relecture.
       onSaved(result);
     } catch (err) {
-      setServerError(describeConfirmError(err, labels.errorHints));
+      // Les étapes vides ne partent pas : l'API numérote celles qui restent.
+      const stepNumbers = review.steps.flatMap((step, index) =>
+        step.instruction.trim() ? [index + 1] : [],
+      );
+      setServerError(
+        describeConfirmError(err, labels.errorHints, { stepNumbers }),
+      );
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -327,14 +338,22 @@ export function RecipeDraftReview({
             <label htmlFor={`${uid}-description`} className={LABEL}>
               Description
             </label>
-            <textarea
-              id={`${uid}-description`}
-              rows={3}
-              maxLength={MAX_DESCRIPTION_LENGTH}
-              value={review.description}
-              onChange={(e) => patch({ description: e.target.value })}
-              className={CONTROL}
-            />
+            <div>
+              <textarea
+                id={`${uid}-description`}
+                rows={3}
+                maxLength={MAX_DESCRIPTION_LENGTH}
+                aria-describedby={ids.descriptionCount}
+                value={review.description}
+                onChange={(e) => patch({ description: e.target.value })}
+                className={`block ${CONTROL}`}
+              />
+              <CharacterCount
+                id={ids.descriptionCount}
+                length={review.description.length}
+                max={MAX_DESCRIPTION_LENGTH}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field
@@ -428,9 +447,15 @@ export function RecipeDraftReview({
                       id={ids.step(step.key)}
                       rows={3}
                       maxLength={MAX_STEP_LENGTH}
+                      aria-describedby={ids.stepCount(step.key)}
                       value={step.instruction}
                       onChange={(e) => patchStep(step.key, e.target.value)}
-                      className={CONTROL}
+                      className={`block ${CONTROL}`}
+                    />
+                    <CharacterCount
+                      id={ids.stepCount(step.key)}
+                      length={step.instruction.length}
+                      max={MAX_STEP_LENGTH}
                     />
                   </div>
                   <Button

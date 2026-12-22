@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   RecipeDraftReview,
@@ -136,6 +136,158 @@ describe("RecipeDraftReview : libellés fournis par la source", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /Reviens à l'adresse et relance l'analyse.*compte dans tes imports du jour/,
+    );
+  });
+});
+
+const text = (length: number) => "a".repeat(length);
+
+const draftToCreate: ImportDraft = {
+  title: "Soupe",
+  description: "Une soupe.",
+  ingredients: [
+    {
+      ingredientId: null,
+      quantity: 2,
+      unit: "PIECE",
+      name: "Poireaux",
+      rawText: "2 poireaux",
+      toCreate: true,
+      unitMismatch: false,
+    },
+  ],
+  steps: [{ stepOrder: 1, instruction: "Cuire." }],
+};
+
+function mountWith(source: ImportDraft) {
+  return render(
+    <RecipeDraftReview
+      draft={source}
+      warnings={[]}
+      onSaved={vi.fn()}
+      onRestart={vi.fn()}
+      labels={VOICE_LABELS}
+    />,
+  );
+}
+
+describe("RecipeDraftReview : longueur des textes (#111)", () => {
+  it("limite le titre à 200 caractères : borne acceptée, texte collé tronqué", async () => {
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const title = screen.getByLabelText(/^Titre/);
+    expect(title).toHaveAttribute("maxlength", "200");
+    await user.clear(title);
+    await user.paste(text(200));
+    expect(title).toHaveValue(text(200));
+    await user.clear(title);
+    await user.paste(text(300));
+    expect(title).toHaveValue(text(200));
+  });
+
+  it("limite la description à 2000 caractères et tronque un texte collé", async () => {
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const description = screen.getByLabelText("Description");
+    expect(description).toHaveAttribute("maxlength", "2000");
+    await user.clear(description);
+    await user.paste(text(2500));
+    expect(description).toHaveValue(text(2000));
+  });
+
+  it("description : compteur absent loin de la borne, présent à 80 %", async () => {
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const description = screen.getByLabelText("Description");
+    await user.clear(description);
+    await user.paste(text(1599));
+    expect(description).not.toHaveAccessibleDescription(/caractères/);
+    await user.keyboard("a");
+    expect(description).toHaveAccessibleDescription(
+      /1.600 \/ 2.000 caractères/,
+    );
+  });
+
+  it("limite chaque étape à 2000 caractères et montre le compteur près de la borne", async () => {
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const step = screen.getByLabelText("Étape 1");
+    expect(step).toHaveAttribute("maxlength", "2000");
+    await user.clear(step);
+    await user.paste(text(2200));
+    expect(step).toHaveValue(text(2000));
+    expect(step).toHaveAccessibleDescription(/limite atteinte/);
+  });
+
+  it("limite le nom d'un ingrédient à créer à 120 caractères, sans compteur", async () => {
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const name = screen.getByLabelText(/^Nom/);
+    expect(name).toHaveAttribute("maxlength", "120");
+    await user.clear(name);
+    await user.paste(text(121));
+    expect(name).toHaveValue(text(120));
+    expect(name).not.toHaveAccessibleDescription(/caractères/);
+  });
+
+  it("enregistre un titre exactement à la borne", async () => {
+    mocks.importConfirm.mockResolvedValue({ recipe: { id: "r1" } });
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    const title = screen.getByLabelText(/^Titre/);
+    await user.clear(title);
+    await user.paste(text(200));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(mocks.importConfirm).toHaveBeenCalledTimes(1));
+    expect(mocks.importConfirm.mock.calls[0][0].title).toHaveLength(200);
+  });
+
+  it("affiche le refus « trop long » du serveur sans chemin brut", async () => {
+    mocks.importConfirm.mockRejectedValue(
+      new ApiError(400, "x", {
+        messages: [
+          "ingredients.0.Le nom ne peut pas dépasser 120 caractères",
+          "steps.0.L'instruction ne peut pas dépasser 2000 caractères",
+          "La description ne peut pas dépasser 2000 caractères",
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    mountWith(draftToCreate);
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Ingrédient 1 : le nom ne peut pas dépasser 120 caractères",
+    );
+    expect(alert).toHaveTextContent(
+      "Étape 1 : l'instruction ne peut pas dépasser 2000 caractères",
+    );
+    expect(alert).toHaveTextContent(
+      "La description ne peut pas dépasser 2000 caractères",
+    );
+    expect(alert).not.toHaveTextContent(/steps\.|ingredients\./);
+  });
+
+  it("numérote l'étape fautive comme à l'écran quand une étape vide est ignorée", async () => {
+    mocks.importConfirm.mockRejectedValue(
+      new ApiError(400, "x", {
+        messages: [
+          "steps.1.L'instruction ne peut pas dépasser 2000 caractères",
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    mountWith({
+      ...draftToCreate,
+      steps: [
+        { stepOrder: 1, instruction: "Un" },
+        { stepOrder: 2, instruction: "" },
+        { stepOrder: 3, instruction: "Trois" },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Étape 3 : l'instruction",
     );
   });
 });

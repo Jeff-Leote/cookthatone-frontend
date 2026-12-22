@@ -164,3 +164,182 @@ describe("RecipeForm : adresse de la source", () => {
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+const text = (length: number) => "a".repeat(length);
+
+describe("RecipeForm : longueur des textes (#111)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.listIngredients.mockResolvedValue([]);
+    mocks.create.mockResolvedValue(recipe());
+    mocks.update.mockResolvedValue(recipe());
+    mocks.replaceSteps.mockResolvedValue(undefined);
+  });
+
+  it("limite le titre à 200 caractères : la borne exacte est acceptée et envoyée", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const title = await screen.findByLabelText(/^Titre/);
+    expect(title).toHaveAttribute("maxlength", "200");
+    await user.click(title);
+    await user.paste(text(200));
+    expect(title).toHaveValue(text(200));
+    await user.keyboard("b");
+    expect(title).toHaveValue(text(200));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0][0].title).toHaveLength(200);
+  });
+
+  it("tronque un titre collé plus long que la borne", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const title = await screen.findByLabelText(/^Titre/);
+    await user.click(title);
+    await user.paste(text(500));
+    expect(title).toHaveValue(text(200));
+  });
+
+  it("limite la description à 2000 caractères et tronque un texte collé", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const description = await screen.findByLabelText("Description");
+    expect(description).toHaveAttribute("maxlength", "2000");
+    await user.click(description);
+    await user.paste(text(2500));
+    expect(description).toHaveValue(text(2000));
+  });
+
+  it("compte un emoji pour deux unités, comme l'API", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const title = await screen.findByLabelText(/^Titre/);
+    await user.click(title);
+    await user.paste("😀".repeat(150));
+    expect(title).toHaveValue("😀".repeat(100));
+  });
+
+  it("description : pas de compteur loin de la borne, compteur près de la borne", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const description = await screen.findByLabelText("Description");
+    await user.click(description);
+    await user.paste(text(1599));
+    expect(screen.queryByText(/caractères/)).not.toBeInTheDocument();
+    await user.keyboard("a");
+    expect(description).toHaveAccessibleDescription(
+      /1.600 \/ 2.000 caractères/,
+    );
+  });
+
+  it("description : annonce polie au franchissement du seuil, pas à chaque caractère", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<RecipeForm />);
+    const description = await screen.findByLabelText("Description");
+    const live = () =>
+      container.querySelector('#description-count + [aria-live="polite"]');
+    await user.click(description);
+    await user.paste(text(1599));
+    expect(live()).toBeEmptyDOMElement();
+    await user.keyboard("a");
+    expect(live()).toHaveTextContent(/Il te reste 400 caractères/);
+    await user.keyboard("a");
+    expect(live()).toHaveTextContent(/Il te reste 400 caractères/);
+  });
+
+  it("étape : limite, troncature et compteur près de la borne", async () => {
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    await user.click(
+      await screen.findByRole("button", { name: /Ajouter une étape/ }),
+    );
+    const step = screen.getByLabelText("Étape 1");
+    expect(step).toHaveAttribute("maxlength", "2000");
+    await user.click(step);
+    await user.paste(text(1500));
+    expect(step).not.toHaveAccessibleDescription(/caractères/);
+    await user.paste(text(1000));
+    expect(step).toHaveValue(text(2000));
+    expect(step).toHaveAccessibleDescription(
+      /2.000 \/ 2.000 caractères : limite atteinte/,
+    );
+  });
+
+  it("affiche le refus 400 « trop long » du serveur sans le chemin brut", async () => {
+    mocks.create.mockRejectedValue(
+      new ApiError(
+        400,
+        "steps.0.L'instruction ne peut pas dépasser 2000 caractères",
+        {
+          messages: [
+            "steps.0.L'instruction ne peut pas dépasser 2000 caractères",
+          ],
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    await user.type(await screen.findByLabelText(/^Titre/), "Tarte");
+    await user.click(screen.getByRole("button", { name: /Ajouter une étape/ }));
+    await user.type(screen.getByLabelText("Étape 1"), "Mélanger");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Étape 1 : l'instruction ne peut pas dépasser 2000 caractères",
+    );
+    expect(alert).not.toHaveTextContent("steps.0");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("numérote l'étape fautive comme à l'écran quand une étape vide est ignorée", async () => {
+    mocks.create.mockRejectedValue(
+      new ApiError(400, "x", {
+        messages: [
+          "steps.1.L'instruction ne peut pas dépasser 2000 caractères",
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    await user.type(await screen.findByLabelText(/^Titre/), "Tarte");
+    const add = screen.getByRole("button", { name: /Ajouter une étape/ });
+    await user.click(add);
+    await user.click(add);
+    await user.click(add);
+    await user.type(screen.getByLabelText("Étape 1"), "Un");
+    await user.type(screen.getByLabelText("Étape 3"), "Trois");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Étape 3 : l'instruction/,
+    );
+  });
+
+  it("modification : affiche aussi le refus du serveur sur les étapes", async () => {
+    mocks.get.mockResolvedValue(recipe());
+    mocks.replaceSteps.mockRejectedValue(
+      new ApiError(400, "x", {
+        messages: [
+          "steps.0.L'instruction ne peut pas dépasser 2000 caractères",
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await user.click(
+      await screen.findByRole("button", { name: /Ajouter une étape/ }),
+    );
+    await user.type(screen.getByLabelText("Étape 1"), "Mélanger");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Étape 1 : l'instruction ne peut pas dépasser 2000 caractères",
+    );
+  });
+
+  it("un texte déjà enregistré plus long que la borne reste lisible et signalé", async () => {
+    mocks.get.mockResolvedValue(recipe({ description: text(2300) }));
+    render(<RecipeForm recipeId="r1" />);
+    const description = await screen.findByLabelText("Description");
+    expect(description).toHaveValue(text(2300));
+    expect(description).toHaveAccessibleDescription(/300 en trop/);
+  });
+});
