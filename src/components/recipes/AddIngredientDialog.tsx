@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { UNIT_LABEL } from "@/lib/format";
+import { MAX_INGREDIENT_NAME_LENGTH } from "@/lib/limits";
 import type { Unit } from "@/lib/types";
 
 const UNITS = Object.keys(UNIT_LABEL) as Unit[];
@@ -67,7 +68,14 @@ export function AddIngredientDialog({
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
-        <Field label="Nom" name="name" autoFocus autoComplete="off" required />
+        <Field
+          label="Nom"
+          name="name"
+          autoFocus
+          autoComplete="off"
+          required
+          maxLength={MAX_INGREDIENT_NAME_LENGTH}
+        />
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="new-ingredient-unit"
