@@ -278,7 +278,7 @@ export const ingredients = {
     }),
   update: (
     id: string,
-    data: { defaultUnit?: Unit; gramsPerTablespoon?: number },
+    data: { name?: string; defaultUnit?: Unit; gramsPerTablespoon?: number },
   ) =>
     request<Ingredient>(`/ingredients/${id}`, {
       method: "PATCH",

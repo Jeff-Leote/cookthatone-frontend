@@ -225,6 +225,7 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 - **Label :** `text-xs font-medium uppercase tracking-wide text-foreground-secondary`, toujours au-dessus.
 - **Hint :** `text-xs text-foreground-secondary`, sous le champ, disparaît en cas d'erreur.
 - **Compteur de caractères (`CharacterCount`) :** sous un texte long (description, étapes), `text-xs text-right`, affiché seulement à partir de 80 % de la borne (« 1 650 / 2 000 caractères »), en `text-foreground-secondary` puis `font-medium text-foreground` à la borne (« : limite atteinte ») et au-delà (« : N en trop »), sans couleur d'alerte. Relié au champ par `aria-describedby` ; une région `aria-live="polite"` n'annonce que le franchissement d'un seuil, jamais chaque frappe. Les bornes viennent de `src/lib/limits.ts` (mêmes valeurs que l'API).
+- **Édition en place d'une ligne de tableau (renommer un ingrédient) :** la ligne devient un formulaire sur toute sa largeur (`colSpan`), avec un champ prérempli dont le texte est sélectionné à l'ouverture, un bouton principal « Enregistrer » et un bouton `ghost` « Annuler ». Entrée valide, Échap annule ; une seule ligne est éditable à la fois ; le focus va au champ à l'ouverture et revient au bouton « Renommer » de la ligne à la fermeture. L'erreur du serveur s'affiche **sous le champ** (`text-xs text-danger`, `role="alert"`, reliée par `aria-describedby`), la saisie est conservée ; la confirmation est annoncée en `role="status"`. Boutons-icônes d'au moins 44 px.
 
 ### Cards / Containers
 
