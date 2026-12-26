@@ -5,7 +5,11 @@ import userEvent from "@testing-library/user-event";
 import IngredientsPage from "../page";
 import { ApiError } from "@/lib/api";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/api")>();
@@ -15,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       ...original.ingredients,
       list: mocks.list,
       create: mocks.create,
+      update: mocks.update,
     },
   };
 });
@@ -66,5 +71,291 @@ describe("Catalogue d'ingrédients : longueur du nom (#111)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Le nom ne peut pas dépasser 120 caractères",
     );
+  });
+});
+
+describe("Catalogue d'ingrédients : renommer un ingrédient (#113)", () => {
+  const carotte = { id: "i1", name: "Carrote", defaultUnit: "G" };
+  const farine = { id: "i2", name: "Farine", defaultUnit: "G" };
+  const sel = { id: "i3", name: "Sel", defaultUnit: "G" };
+
+  async function openRename(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+  ) {
+    await user.click(
+      await screen.findByRole("button", { name: `Renommer ${name}` }),
+    );
+    return screen.findByLabelText(`Nouveau nom de ${name}`);
+  }
+
+  function rowNames() {
+    return screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.querySelector("td")?.textContent);
+  }
+
+  beforeEach(() => {
+    mocks.list.mockResolvedValue([carotte, farine, sel]);
+  });
+
+  it("ouvre un champ prérempli qui prend le focus", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    expect(field).toHaveValue("Carrote");
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute("maxlength", "120");
+  });
+
+  it("renomme, garde le tri alphabétique et annonce le résultat", async () => {
+    mocks.update.mockResolvedValue({ ...carotte, name: "Zeste" });
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.clear(field);
+    await user.type(field, "Zeste");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith("i1", { name: "Zeste" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "« Zeste » renommé.",
+    );
+    expect(rowNames()).toEqual(["Farine", "Sel", "Zeste"]);
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Renommer Zeste" }),
+    ).toHaveFocus();
+  });
+
+  it("valide avec Entrée", async () => {
+    mocks.update.mockResolvedValue({ ...carotte, name: "Carotte" });
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.clear(field);
+    await user.type(field, "Carotte{Enter}");
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith("i1", { name: "Carotte" }),
+    );
+    expect(await screen.findByText("Carotte")).toBeInTheDocument();
+  });
+
+  it("n'envoie qu'un seul appel pendant l'attente", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    mocks.update.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.type(field, "x{Enter}{Enter}");
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "Enregistrement…" }),
+    ).toBeDisabled();
+    resolve({ ...carotte, name: "Carrotex" });
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("annule avec Échap sans appeler l'API et rend le focus au bouton", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.type(field, "zzz");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(screen.getByText("Carrote")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Renommer Carrote" }),
+    ).toHaveFocus();
+  });
+
+  it("annule avec le bouton Annuler", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await openRename(user, "Carrote");
+    await user.click(screen.getByRole("button", { name: "Annuler" }));
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Renommer Carrote" }),
+    ).toHaveFocus();
+  });
+
+  it("referme sans appel quand le nom est inchangé", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await openRename(user, "Carrote");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+  });
+
+  it("refuse un nom vide sans appel et garde l'édition ouverte", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.clear(field);
+    await user.type(field, "   {Enter}");
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Le nom est requis.",
+    );
+    expect(field).toHaveFocus();
+  });
+
+  it("affiche le 409 et conserve la saisie", async () => {
+    mocks.update.mockRejectedValue(
+      new ApiError(409, "Cet ingrédient existe déjà"),
+    );
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.clear(field);
+    await user.type(field, "Farine");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cet ingrédient existe déjà",
+    );
+    expect(field).toHaveValue("Farine");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    // L'erreur s'affiche sous le champ, dans la ligne en édition.
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveAttribute("id", "rename-error");
+    expect(field.closest("tr")).toContainElement(alert);
+    expect(field).toHaveAccessibleDescription(/Cet ingrédient existe déjà/);
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Annuler" })).toBeEnabled();
+  });
+
+  it("affiche le 400 du serveur", async () => {
+    mocks.update.mockRejectedValue(
+      new ApiError(400, "Le nom ne peut pas dépasser 120 caractères"),
+    );
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await openRename(user, "Carrote");
+    await user.type(screen.getByLabelText(/Nouveau nom/), "x{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Le nom ne peut pas dépasser 120 caractères",
+    );
+    const field = screen.getByLabelText(/Nouveau nom/);
+    expect(field).toHaveValue("Carrotex");
+  });
+
+  it("ferme l'édition et recharge la liste après un 404", async () => {
+    mocks.update.mockRejectedValue(new ApiError(404, "Ingrédient introuvable"));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await openRename(user, "Carrote");
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.type(screen.getByLabelText(/Nouveau nom/), "x{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ingrédient introuvable",
+    );
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(rowNames()).toEqual(["Farine", "Sel"]));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Ingrédient introuvable",
+    );
+  });
+
+  it("renomme un ingrédient en ne changeant que la casse", async () => {
+    mocks.list.mockResolvedValue([{ ...farine, name: "farine" }, sel]);
+    mocks.update.mockResolvedValue(farine);
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "farine");
+    await user.clear(field);
+    await user.type(field, "Farine{Enter}");
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith("i2", { name: "Farine" }),
+    );
+    await waitFor(() => expect(rowNames()).toEqual(["Farine", "Sel"]));
+  });
+
+  it("garde l'erreur de renommage quand une autre action réussit, et inversement", async () => {
+    mocks.update.mockImplementation((id: string, data: { name?: string }) =>
+      data.name
+        ? Promise.reject(new ApiError(409, "Cet ingrédient existe déjà"))
+        : Promise.resolve({ ...farine, id, defaultUnit: "KG" }),
+    );
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.type(field, "x{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cet ingrédient existe déjà",
+    );
+
+    await user.selectOptions(screen.getByLabelText("Unité de Farine"), "kg");
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith("i2", { defaultUnit: "KG" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Cet ingrédient existe déjà",
+    );
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("n'efface pas une erreur de la page en ouvrant un renommage", async () => {
+    mocks.update.mockRejectedValue(new ApiError(400, "Unité refusée"));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.selectOptions(
+      await screen.findByLabelText("Unité de Farine"),
+      "kg",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unité refusée");
+    const field = await openRename(user, "Sel");
+    expect(screen.getByRole("alert")).toHaveTextContent("Unité refusée");
+    expect(field).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("désactive « Renommer » pendant l'enregistrement de l'unité de la même ligne", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    mocks.update.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.selectOptions(
+      await screen.findByLabelText("Unité de Farine"),
+      "kg",
+    );
+    expect(
+      screen.getByRole("button", { name: "Renommer Farine" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Renommer Sel" })).toBeEnabled();
+    resolve({ ...farine, defaultUnit: "KG" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Renommer Farine" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("limite la saisie à 120 caractères", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await openRename(user, "Carrote");
+    await user.clear(field);
+    await user.paste(text(300));
+    expect(field).toHaveValue(text(120));
+    expect(screen.getByText(/120 \/ 120 caractères/)).toBeInTheDocument();
+  });
+
+  it("n'ouvre qu'une seule édition à la fois", async () => {
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await openRename(user, "Carrote");
+    await user.click(screen.getByRole("button", { name: "Renommer Sel" }));
+    expect(screen.getAllByLabelText(/Nouveau nom/)).toHaveLength(1);
+    expect(screen.getByLabelText("Nouveau nom de Sel")).toHaveValue("Sel");
+    expect(screen.getByLabelText("Nouveau nom de Sel")).toHaveFocus();
   });
 });

@@ -2,10 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Package, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Package,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { CharacterCount } from "@/components/ui/CharacterCount";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { ingredients as ingredientsApi } from "@/lib/api";
+import { ApiError, ingredients as ingredientsApi } from "@/lib/api";
 import { UNIT_LABEL } from "@/lib/format";
 import { MAX_INGREDIENT_NAME_LENGTH } from "@/lib/limits";
 import type { Ingredient, Unit } from "@/lib/types";
@@ -27,6 +36,140 @@ function parseEquivalence(raw: string): number | null | "invalid" {
     : "invalid";
 }
 
+const nameCollator = new Intl.Collator("fr", { sensitivity: "base" });
+
+function sortByName(list: Ingredient[]): Ingredient[] {
+  return [...list].sort((a, b) => nameCollator.compare(a.name, b.name));
+}
+
+interface RenameFormProps {
+  ingredient: Ingredient;
+  onSaved: (updated: Ingredient) => void;
+  onCancel: () => void;
+  /** L'ingrédient n'existe plus (404) : la page ferme l'édition et recharge. */
+  onMissing: (message: string) => void;
+  onBusyChange: (busy: boolean) => void;
+}
+
+/**
+ * Ligne en édition : le brouillon, l'erreur et l'attente vivent ici, pour
+ * qu'une frappe ne re-rende pas tout le tableau. La page ne reçoit que le
+ * résultat. L'erreur reste propre au renommage : l'alerte de la page est
+ * réservée aux autres actions.
+ */
+function RenameForm({
+  ingredient,
+  onSaved,
+  onCancel,
+  onMissing,
+  onBusyChange,
+}: RenameFormProps) {
+  const [draft, setDraft] = useState(ingredient.name);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement | null>(null);
+
+  // Le champ prend le focus à l'ouverture.
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+
+  function cancel() {
+    if (!busy) onCancel();
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const newName = draft.trim();
+    if (newName === ingredient.name) {
+      // Rien à enregistrer : on referme sans appeler l'API.
+      onCancel();
+      return;
+    }
+    if (!newName) {
+      setError("Le nom est requis.");
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    onBusyChange(true);
+    setError(null);
+    try {
+      const updated = await ingredientsApi.update(ingredient.id, {
+        name: newName,
+      });
+      onSaved(updated);
+    } catch (err) {
+      // La saisie est conservée : l'utilisateur corrige sans tout retaper.
+      const message = apiErrorText(
+        err,
+        "Impossible de renommer cet ingrédient.",
+      );
+      if (err instanceof ApiError && err.status === 404) {
+        onMissing(message);
+      } else {
+        setError(message);
+        input.current?.focus();
+      }
+    } finally {
+      setBusy(false);
+      onBusyChange(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") cancel();
+      }}
+      className="flex flex-wrap items-start gap-2"
+    >
+      <div className="min-w-0 flex-1 basis-48">
+        <label htmlFor="rename-input" className="sr-only">
+          Nouveau nom de {ingredient.name}
+        </label>
+        <input
+          id="rename-input"
+          ref={input}
+          maxLength={MAX_INGREDIENT_NAME_LENGTH}
+          value={draft}
+          readOnly={busy}
+          aria-invalid={error !== null}
+          aria-describedby={
+            error ? "rename-count rename-error" : "rename-count"
+          }
+          onChange={(e) => setDraft(e.target.value)}
+          className="min-h-11 w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus-visible:border-accent read-only:opacity-70"
+        />
+        <CharacterCount
+          id="rename-count"
+          length={draft.length}
+          max={MAX_INGREDIENT_NAME_LENGTH}
+        />
+        {error && (
+          <p
+            id="rename-error"
+            role="alert"
+            className="mt-1.5 text-sm text-danger"
+          >
+            {error}
+          </p>
+        )}
+      </div>
+      <Button type="submit" disabled={busy}>
+        <Check size={16} aria-hidden="true" />{" "}
+        {busy ? "Enregistrement…" : "Enregistrer"}
+      </Button>
+      <Button type="button" variant="ghost" onClick={cancel} disabled={busy}>
+        <X size={16} aria-hidden="true" /> Annuler
+      </Button>
+    </form>
+  );
+}
+
 export default function IngredientsPage() {
   const [items, setItems] = useState<Ingredient[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,8 +184,13 @@ export default function IngredientsPage() {
   const [confirmIngredient, setConfirmIngredient] = useState<Ingredient | null>(
     null,
   );
+  // Une seule ligne en édition à la fois : `editingId` désigne laquelle.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isSlow = useSlowRequest(submitting);
+  // Ligne dont le bouton « Renommer » doit retrouver le focus à la fermeture.
+  const restoreFocusId = useRef<string | null>(null);
+  const isSlow = useSlowRequest(submitting || renaming);
 
   useEffect(() => {
     return () => {
@@ -50,12 +198,27 @@ export default function IngredientsPage() {
     };
   }, []);
 
+  // À la fermeture, le bouton « Renommer » de la ligne retrouve le focus.
+  useEffect(() => {
+    if (editingId !== null || renaming || restoreFocusId.current === null) {
+      return;
+    }
+    document.getElementById(`rename-${restoreFocusId.current}`)?.focus();
+    restoreFocusId.current = null;
+  }, [editingId, renaming]);
+
   useEffect(() => {
     ingredientsApi
       .list()
       .then(setItems)
       .catch(() => setError("Impossible de charger le catalogue."));
   }, []);
+
+  function announce(message: string) {
+    setSuccessMsg(message);
+    if (successTimer.current) clearTimeout(successTimer.current);
+    successTimer.current = setTimeout(() => setSuccessMsg(null), 4000);
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -76,9 +239,7 @@ export default function IngredientsPage() {
       setItems((current) => [...(current ?? []), created]);
       setName("");
       setEquivalence("");
-      setSuccessMsg(`« ${created.name} » ajouté.`);
-      if (successTimer.current) clearTimeout(successTimer.current);
-      successTimer.current = setTimeout(() => setSuccessMsg(null), 4000);
+      announce(`« ${created.name} » ajouté.`);
     } catch (err) {
       setError(apiErrorText(err, "Une erreur est survenue."));
     } finally {
@@ -137,6 +298,40 @@ export default function IngredientsPage() {
     } finally {
       setUpdatingId(null);
     }
+  }
+
+  function startRename(ingredient: Ingredient) {
+    if (renaming) return;
+    setEditingId(ingredient.id);
+  }
+
+  function closeRename() {
+    restoreFocusId.current = editingId;
+    setEditingId(null);
+  }
+
+  // L'ingrédient a disparu : le message passe dans l'alerte de la page (la
+  // ligne en édition se ferme) et la liste est rechargée.
+  function handleMissing(message: string) {
+    setEditingId(null);
+    setError(message);
+    ingredientsApi
+      .list()
+      .then(setItems)
+      .catch(() => {
+        // La liste affichée reste celle d'avant ; le message ci-dessus demeure.
+      });
+  }
+
+  function handleRenamed(updated: Ingredient) {
+    setItems(
+      (current) =>
+        current &&
+        sortByName(current.map((i) => (i.id === updated.id ? updated : i))),
+    );
+    restoreFocusId.current = updated.id;
+    setEditingId(null);
+    announce(`« ${updated.name} » renommé.`);
   }
 
   function handleRemove(ingredient: Ingredient) {
@@ -304,75 +499,105 @@ export default function IngredientsPage() {
             </tr>
           </thead>
           <tbody>
-            {items.map((ingredient) => (
-              <tr key={ingredient.id} className="border-b border-border">
-                <td className="py-2.5 font-medium">{ingredient.name}</td>
-                <td className="py-2.5">
-                  <label htmlFor={`unit-${ingredient.id}`} className="sr-only">
-                    Unité de {ingredient.name}
-                  </label>
-                  <select
-                    id={`unit-${ingredient.id}`}
-                    value={ingredient.defaultUnit}
-                    disabled={updatingId === ingredient.id}
-                    onChange={(e) =>
-                      handleUnitChange(ingredient, e.target.value as Unit)
-                    }
-                    className="min-h-11 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus-visible:border-accent disabled:opacity-50"
-                  >
-                    {UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        {UNIT_LABEL[u]}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="py-2.5">
-                  <label
-                    htmlFor={`equivalence-${ingredient.id}`}
-                    className="sr-only"
-                  >
-                    Poids d&apos;une c. à soupe de {ingredient.name}, en grammes
-                  </label>
-                  <input
-                    id={`equivalence-${ingredient.id}`}
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="any"
-                    inputMode="decimal"
-                    placeholder="—"
-                    value={
-                      drafts[ingredient.id] ??
-                      String(ingredient.gramsPerTablespoon ?? "")
-                    }
-                    disabled={updatingId === ingredient.id}
-                    onChange={(e) =>
-                      setDrafts((current) => ({
-                        ...current,
-                        [ingredient.id]: e.target.value,
-                      }))
-                    }
-                    onBlur={() => handleEquivalenceCommit(ingredient)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                    }}
-                    className="min-h-11 w-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent disabled:opacity-50"
-                  />
-                </td>
-                <td className="py-2.5 text-right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => handleRemove(ingredient)}
-                    disabled={removingId === ingredient.id}
-                    aria-label={`Retirer ${ingredient.name} du catalogue`}
-                  >
-                    <Trash2 size={16} aria-hidden="true" />
-                  </Button>
-                </td>
-              </tr>
-            ))}
+            {items.map((ingredient) =>
+              editingId === ingredient.id ? (
+                <tr key={ingredient.id} className="border-b border-border">
+                  <td colSpan={4} className="py-2.5">
+                    <RenameForm
+                      ingredient={ingredient}
+                      onSaved={handleRenamed}
+                      onCancel={closeRename}
+                      onMissing={handleMissing}
+                      onBusyChange={setRenaming}
+                    />
+                  </td>
+                </tr>
+              ) : (
+                <tr key={ingredient.id} className="border-b border-border">
+                  <td className="py-2.5 font-medium">{ingredient.name}</td>
+                  <td className="py-2.5">
+                    <label
+                      htmlFor={`unit-${ingredient.id}`}
+                      className="sr-only"
+                    >
+                      Unité de {ingredient.name}
+                    </label>
+                    <select
+                      id={`unit-${ingredient.id}`}
+                      value={ingredient.defaultUnit}
+                      disabled={updatingId === ingredient.id}
+                      onChange={(e) =>
+                        handleUnitChange(ingredient, e.target.value as Unit)
+                      }
+                      className="min-h-11 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground focus-visible:border-accent disabled:opacity-50"
+                    >
+                      {UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {UNIT_LABEL[u]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="py-2.5">
+                    <label
+                      htmlFor={`equivalence-${ingredient.id}`}
+                      className="sr-only"
+                    >
+                      Poids d&apos;une c. à soupe de {ingredient.name}, en
+                      grammes
+                    </label>
+                    <input
+                      id={`equivalence-${ingredient.id}`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      inputMode="decimal"
+                      placeholder="—"
+                      value={
+                        drafts[ingredient.id] ??
+                        String(ingredient.gramsPerTablespoon ?? "")
+                      }
+                      disabled={updatingId === ingredient.id}
+                      onChange={(e) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [ingredient.id]: e.target.value,
+                        }))
+                      }
+                      onBlur={() => handleEquivalenceCommit(ingredient)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
+                      className="min-h-11 w-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent disabled:opacity-50"
+                    />
+                  </td>
+                  <td className="py-2.5 text-right">
+                    <Button
+                      id={`rename-${ingredient.id}`}
+                      type="button"
+                      variant="ghost"
+                      className="min-h-11 min-w-11"
+                      onClick={() => startRename(ingredient)}
+                      disabled={renaming || updatingId === ingredient.id}
+                      aria-label={`Renommer ${ingredient.name}`}
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-11 min-w-11"
+                      onClick={() => handleRemove(ingredient)}
+                      disabled={removingId === ingredient.id}
+                      aria-label={`Retirer ${ingredient.name} du catalogue`}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </Button>
+                  </td>
+                </tr>
+              ),
+            )}
           </tbody>
         </table>
       )}
