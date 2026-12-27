@@ -66,6 +66,9 @@ export interface Recipe {
   steps?: RecipeStep[];
 }
 
+// Référence réduite à une recette, telle que l'API la renvoie dans une entrée de calendrier.
+export type RecipeRef = Pick<Recipe, "id" | "title">;
+
 export interface CalendarEntry {
   id: string;
   recipeId: string;
@@ -76,8 +79,8 @@ export interface CalendarEntry {
   actualRecipeId: string | null;
   validatedAt: string | null;
   createdAt: string;
-  recipe?: Recipe;
-  actualRecipe?: Recipe | null;
+  recipe?: RecipeRef;
+  actualRecipe?: RecipeRef | null;
 }
 
 export interface StockItem {
