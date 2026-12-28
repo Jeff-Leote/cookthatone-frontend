@@ -411,7 +411,7 @@ export default function StockPage() {
                           onKeyDown={(e) => {
                             if (e.key === "Enter") e.currentTarget.blur();
                           }}
-                          className={`w-20 rounded-lg border bg-surface px-2 py-2.5 text-sm focus-visible:border-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${
+                          className={`min-h-11 w-20 rounded-lg border bg-surface px-2 py-2.5 text-sm focus-visible:border-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${
                             isEmpty
                               ? "border-danger/40 text-danger"
                               : "border-border text-foreground"
@@ -437,7 +437,7 @@ export default function StockPage() {
                             : () => handleRemove(item)
                         }
                         aria-disabled={retryLock.isLocked(item.id) || undefined}
-                        className={LOCKED_CLASSES}
+                        className={`min-h-11 min-w-11 ${LOCKED_CLASSES}`}
                         aria-label={`Retirer ${name} du stock`}
                       >
                         <Trash2 size={16} aria-hidden="true" />

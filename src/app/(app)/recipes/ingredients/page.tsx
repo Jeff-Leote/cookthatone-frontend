@@ -412,7 +412,7 @@ export default function IngredientsPage() {
       <div>
         <Link
           href="/recipes"
-          className="mb-4 inline-flex items-center gap-1.5 text-sm text-foreground-secondary hover:text-foreground"
+          className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm text-foreground-secondary hover:text-foreground"
         >
           <ArrowLeft size={16} aria-hidden="true" /> Recettes
         </Link>
@@ -445,7 +445,7 @@ export default function IngredientsPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nom de l'ingrédient"
-            className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent"
+            className="min-h-11 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent"
           />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -456,7 +456,7 @@ export default function IngredientsPage() {
             id="ingredient-unit"
             value={unit}
             onChange={(e) => setUnit(e.target.value as Unit)}
-            className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+            className="min-h-11 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
           >
             {UNITS.map((u) => (
               <option key={u} value={u}>
@@ -479,7 +479,7 @@ export default function IngredientsPage() {
             value={equivalence}
             onChange={(e) => setEquivalence(e.target.value)}
             placeholder="g / c. à soupe"
-            className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground placeholder:text-foreground-secondary/60 focus-visible:border-accent"
           />
         </div>
         <Button type="submit" disabled={submitting || !name.trim()}>

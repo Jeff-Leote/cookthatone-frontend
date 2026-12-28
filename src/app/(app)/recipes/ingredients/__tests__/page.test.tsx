@@ -599,3 +599,52 @@ describe("Catalogue d'ingrédients : ingrédient d'un autre utilisateur, 403 (#1
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Catalogue d'ingrédients : cibles tactiles de 44 px (#120)", () => {
+  it("donne min-h-11 au lien de retour et aux champs d'ajout", async () => {
+    render(<IngredientsPage />);
+    expect(await screen.findByRole("link", { name: /Recettes/ })).toHaveClass(
+      "min-h-11",
+    );
+    expect(screen.getByLabelText("Nom de l'ingrédient")).toHaveClass(
+      "min-h-11",
+    );
+    expect(screen.getByLabelText("Unité par défaut")).toHaveClass("min-h-11");
+    expect(screen.getByLabelText(/^Poids d'une c\. à soupe/)).toHaveClass(
+      "min-h-11",
+    );
+  });
+
+  it("donne min-h-11 aux champs et aux boutons de chaque ligne", async () => {
+    mocks.list.mockResolvedValue([
+      { id: "i1", name: "Carotte", defaultUnit: "G" },
+    ]);
+    render(<IngredientsPage />);
+    expect(await screen.findByLabelText("Unité de Carotte")).toHaveClass(
+      "min-h-11",
+    );
+    expect(
+      screen.getByLabelText(/^Poids d'une c\. à soupe de Carotte/),
+    ).toHaveClass("min-h-11");
+    for (const name of ["Renommer Carotte", "Retirer Carotte du catalogue"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass(
+        "min-h-11",
+        "min-w-11",
+      );
+    }
+  });
+
+  it("donne min-h-11 au champ de renommage", async () => {
+    mocks.list.mockResolvedValue([
+      { id: "i1", name: "Carotte", defaultUnit: "G" },
+    ]);
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Renommer Carotte" }),
+    );
+    expect(await screen.findByLabelText("Nouveau nom de Carotte")).toHaveClass(
+      "min-h-11",
+    );
+  });
+});

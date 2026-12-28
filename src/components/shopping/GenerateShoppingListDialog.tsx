@@ -82,7 +82,7 @@ export function GenerateShoppingListDialog({
           type="button"
           onClick={onClose}
           aria-label="Fermer"
-          className="rounded-md p-1 text-foreground-secondary hover:text-foreground"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-foreground-secondary hover:text-foreground"
         >
           <X size={18} aria-hidden="true" />
         </button>
@@ -96,6 +96,7 @@ export function GenerateShoppingListDialog({
           <Field
             label="Du"
             name="periodStart"
+            className="min-h-11"
             type="date"
             defaultValue={defaultIso}
             required
@@ -103,6 +104,7 @@ export function GenerateShoppingListDialog({
           <Field
             label="Au"
             name="periodEnd"
+            className="min-h-11"
             type="date"
             defaultValue={defaultIso}
             required

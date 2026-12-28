@@ -407,3 +407,48 @@ describe("Stock : touche Entrée sur la quantité (#116)", () => {
     );
   });
 });
+
+describe("Stock : cibles tactiles de 44 px (#120)", () => {
+  it("donne min-h-11 à la quantité, au retrait et à la case de sélection", async () => {
+    render(<StockPage />);
+    const quantity = await screen.findByLabelText("Quantité de Carotte");
+    expect(quantity).toHaveClass("min-h-11");
+    expect(
+      screen.getByRole("button", { name: "Retirer Carotte du stock" }),
+    ).toHaveClass("min-h-11", "min-w-11");
+    // Les cases à cocher sont portées par un libellé de 44 px.
+    expect(
+      screen.getByLabelText("Sélectionner Carotte").closest("label"),
+    ).toHaveClass("min-h-[44px]", "min-w-[44px]");
+  });
+
+  it("garde min-h-11 sur la quantité pendant le blocage (lecture seule)", async () => {
+    mocks.update.mockRejectedValue(
+      new ApiError(503, "Le serveur est occupé, réessaie dans un instant"),
+    );
+    const user = userEvent.setup();
+    render(<StockPage />);
+    const field = await screen.findByLabelText("Quantité de Carotte");
+    await user.clear(field);
+    await user.type(field, "450{Enter}");
+    await screen.findByRole("alert");
+    expect(field).toHaveAttribute("readonly");
+    expect(field).toHaveAttribute("aria-disabled", "true");
+    expect(field).toHaveClass("min-h-11");
+  });
+
+  it("donne min-h-11 aux champs et au bouton de fermeture du formulaire d'ajout", async () => {
+    const user = userEvent.setup();
+    render(<StockPage />);
+    const dialog = await openAddDialog(user);
+    expect(within(dialog).getByLabelText("Ingrédient")).toHaveClass("min-h-11");
+    expect(within(dialog).getByLabelText(/^Quantité/)).toHaveClass("min-h-11");
+    expect(within(dialog).getByLabelText("Date de péremption")).toHaveClass(
+      "min-h-11",
+    );
+    expect(within(dialog).getByRole("button", { name: "Fermer" })).toHaveClass(
+      "min-h-11",
+      "min-w-11",
+    );
+  });
+});
