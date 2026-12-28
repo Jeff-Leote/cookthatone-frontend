@@ -243,8 +243,9 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 
 ### Dialogs
 
-Composant `<dialog>` natif (`showModal()`). Fond `surface` (`#141414`), bordure `border-border`, `rounded-xl`, max-width `max-w-sm`. En-tête avec titre en Outfit + bouton fermer (X ghost). Backdrop : `bg-black/60` (dans les deux thèmes). Anneau de focus sur le premier bouton à l'ouverture.
+Composant `<dialog>` natif (`showModal()`). Fond `surface` (`#141414`), bordure `border-border`, `rounded-xl`, max-width `max-w-sm`. En-tête (`py-2`) avec titre en Outfit + bouton fermer (X ghost). Backdrop : `bg-black/60` (dans les deux thèmes). Anneau de focus sur le premier bouton à l'ouverture.
 
+- **Bouton « Fermer » partagé :** tout dialogue à en-tête utilise `DialogCloseButton` (`src/components/ui/DialogCloseButton.tsx`) et jamais un bouton écrit à la main : cible `min-h-11 min-w-11` (44 px), icône `X` de 18 px en `aria-hidden`, `aria-label="Fermer"`, `-mr-3` pour que l'icône reste alignée sur le contenu (`px-5`). L'en-tête qui l'accueille est en `py-2` (et non `py-4`), ce qui donne environ 60 px de haut au lieu de 76 px.
 - **Alerte dans un formulaire modal :** quand le serveur refuse l'envoi d'un formulaire en `<dialog>` avec « réessaie dans un instant » (ajout au stock), la modale reste ouverte, la saisie est conservée et le message s'affiche dans une alerte `role="alert"` (`rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger`) juste au-dessus du bouton d'envoi, effacée à la réouverture. Les autres refus gardent le comportement habituel (la modale se ferme, l'alerte est celle de la page).
 - **Sélecteur de recette fermé après un refus :** pour « Autre recette », le sélecteur se ferme quand le serveur refuse la validation (le message de la page serait masqué par la modale) : il faut rouvrir « Autre recette » et rechoisir la recette.
 
