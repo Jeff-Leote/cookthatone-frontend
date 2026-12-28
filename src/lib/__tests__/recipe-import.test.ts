@@ -378,11 +378,16 @@ describe("isPayloadTooLarge", () => {
   });
 });
 
-const HINTS = { notFound: "Indication fournie par la source." };
+const HINTS = { reconcileHint: "Indication fournie par la source." };
 
 describe("describeConfirmError : statut vers message", () => {
   it.each([
     [new ApiError(401, "x"), "session", /session a expiré/],
+    [
+      new ApiError(403, "Tu n'as pas accès à cette ressource"),
+      "forbidden",
+      /^Un ingrédient de cette recette n'est pas dans ton catalogue\. /,
+    ],
     [
       new ApiError(404, "x"),
       "not-found",
@@ -434,7 +439,22 @@ describe("describeConfirmError : statut vers message", () => {
     const result = describeConfirmError(new ApiError(404, "x"), HINTS);
     expect(result.message).toMatch(/Indication fournie par la source\.$/);
     const generic = describeConfirmError(new ApiError(404, "x"), {
-      notFound: "",
+      reconcileHint: "",
+    });
+    expect(generic.message).not.toMatch(/adresse|analyse|import|quota/i);
+  });
+
+  it("403 : n'affiche pas le texte du serveur, ajoute l'indication de la source, sans mot propre à une source", () => {
+    const result = describeConfirmError(
+      new ApiError(403, "Tu n'as pas accès à cette ressource"),
+      HINTS,
+    );
+    expect(result.message).toBe(
+      "Un ingrédient de cette recette n'est pas dans ton catalogue. Indication fournie par la source.",
+    );
+    expect(result.details).toEqual([]);
+    const generic = describeConfirmError(new ApiError(403, "x"), {
+      reconcileHint: "",
     });
     expect(generic.message).not.toMatch(/adresse|analyse|import|quota/i);
   });

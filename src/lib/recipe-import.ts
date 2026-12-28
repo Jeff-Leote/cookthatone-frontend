@@ -342,6 +342,7 @@ export type ImportErrorKind =
   | "network"
   | "gateway"
   | "not-found"
+  | "forbidden"
   | "conflict"
   | "too-large"
   | "validation"
@@ -391,10 +392,11 @@ export function serviceBusyError(): ImportErrorInfo {
 /** Libellés que la source du brouillon fournit à la confirmation. */
 export interface ConfirmErrorHints {
   /**
-   * Fin du message du 404 (ingrédient du catalogue introuvable) : ce que
-   * l'utilisateur doit faire avec CETTE source pour refaire le rapprochement.
+   * Fin du message du 404 (ingrédient du catalogue introuvable) et du 403
+   * (ingrédient d'un autre catalogue) : ce que l'utilisateur doit faire avec
+   * CETTE source pour refaire le rapprochement.
    */
-  notFound: string;
+  reconcileHint: string;
 }
 
 // Après un envoi sans réponse exploitable, la recette a pu être créée : le dire
@@ -425,10 +427,15 @@ export function describeConfirmError(
       );
     case 401:
       return sessionExpiredError();
+    case 403:
+      return importError(
+        "forbidden",
+        `Un ingrédient de cette recette n'est pas dans ton catalogue. ${hints.reconcileHint}`,
+      );
     case 404:
       return importError(
         "not-found",
-        `Un ingrédient de ton catalogue est introuvable : il a peut-être été supprimé. ${hints.notFound}`,
+        `Un ingrédient de ton catalogue est introuvable : il a peut-être été supprimé. ${hints.reconcileHint}`,
       );
     case 409:
       return importError(
@@ -458,5 +465,7 @@ export function describeConfirmError(
 
 /** Message de plafond atteint, avant même l'appel (corps de plus de 64 Ko). */
 export function tooLargeError(): ImportErrorInfo {
-  return describeConfirmError(new ApiError(413, "too large"), { notFound: "" });
+  return describeConfirmError(new ApiError(413, "too large"), {
+    reconcileHint: "",
+  });
 }

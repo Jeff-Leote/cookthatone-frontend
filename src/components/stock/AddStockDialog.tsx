@@ -9,11 +9,12 @@ import type { Ingredient, Unit } from "@/lib/types";
 import { useRetryLock } from "@/lib/useRetryLock";
 import { useSlowRequest } from "@/lib/useSlowRequest";
 
-// Refus « réessaie dans un instant » : le formulaire reste ouvert, avec sa
-// saisie, et affiche `message` dans son alerte.
+// Refus de l'ajout : le formulaire reste ouvert, avec sa saisie, et affiche
+// `message` dans son alerte. `retryAfterMs` bloque le bouton le temps d'un
+// « réessaie dans un instant » ; sans lui, le bouton reste actif.
 export interface StockSubmitRefusal {
   message: string;
-  retryAfterMs: number;
+  retryAfterMs?: number;
 }
 
 interface AddStockDialogProps {
@@ -35,15 +36,20 @@ export function AddStockDialog({
   onClose,
 }: AddStockDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [ingredientId, setIngredientId] = useState(ingredients[0]?.id ?? "");
+  const [chosenId, setIngredientId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const retryLock = useRetryLock();
   const isSlow = useSlowRequest(submitting);
+  // La liste peut être rechargée pendant que le formulaire est ouvert : si
+  // l'ingrédient choisi n'y figure plus, aucun n'est choisi (jamais un autre à
+  // sa place) et l'utilisateur doit en choisir un.
+  const chosen = ingredients.find((i) => i.id === chosenId);
+  const ingredientId = chosen?.id ?? "";
   // L'unité est celle de l'ingrédient, fixée à sa création : le stock, les
-  // recettes et la liste de courses restent comparables.
-  const unit: Unit =
-    ingredients.find((i) => i.id === ingredientId)?.defaultUnit ?? "G";
+  // recettes et la liste de courses restent comparables. Rien tant qu'aucun
+  // ingrédient n'est choisi.
+  const unit: Unit | null = chosen?.defaultUnit ?? null;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -61,7 +67,7 @@ export function AddStockDialog({
     const data = new FormData(e.currentTarget);
     const quantity = Number(data.get("quantity"));
     const expiresAt = String(data.get("expiresAt") || "");
-    if (!ingredientId || !(quantity > 0)) return;
+    if (!ingredientId || unit === null || !(quantity > 0)) return;
     setSubmitting(true);
     setRefusal(null);
     try {
@@ -73,7 +79,9 @@ export function AddStockDialog({
       });
       if (result) {
         setRefusal(result.message);
-        retryLock.lock("submit", result.retryAfterMs);
+        if (result.retryAfterMs !== undefined) {
+          retryLock.lock("submit", result.retryAfterMs);
+        }
       }
     } finally {
       setSubmitting(false);
@@ -118,6 +126,9 @@ export function AddStockDialog({
               onChange={(e) => setIngredientId(e.target.value)}
               className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
             >
+              <option value="" disabled>
+                Choisis un ingrédient
+              </option>
               {ingredients.map((ing) => (
                 <option key={ing.id} value={ing.id}>
                   {ing.name}
@@ -147,7 +158,7 @@ export function AddStockDialog({
                 aria-describedby="stock-unit-hint"
                 className="flex min-h-11 items-center rounded-lg border border-border bg-surface-raised px-3.5 text-sm text-foreground"
               >
-                {UNIT_LABEL[unit] ?? unit}
+                {unit === null ? "—" : (UNIT_LABEL[unit] ?? unit)}
               </p>
               <p
                 id="stock-unit-hint"
@@ -179,7 +190,9 @@ export function AddStockDialog({
           <Button
             type="submit"
             className="mt-1"
-            disabled={submitting || retryLock.isLocked("submit")}
+            disabled={
+              submitting || !ingredientId || retryLock.isLocked("submit")
+            }
           >
             {submitting ? "Ajout…" : "Ajouter"}
           </Button>

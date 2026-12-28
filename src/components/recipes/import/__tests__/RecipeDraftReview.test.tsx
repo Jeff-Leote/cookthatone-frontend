@@ -35,7 +35,7 @@ const VOICE_LABELS: RecipeDraftReviewLabels = {
   restart: "Reprendre la dictée",
   restartConfirmDescription: "Ta dictée sera à refaire.",
   emptyIngredients: "Dicte au moins un ingrédient.",
-  errorHints: { notFound: "Redicte la liste des ingrédients." },
+  errorHints: { reconcileHint: "Redicte la liste des ingrédients." },
 };
 
 const draft: ImportDraft = {
@@ -105,6 +105,33 @@ describe("RecipeDraftReview : libellés fournis par la source", () => {
       "Un ingrédient de ton catalogue est introuvable : il a peut-être été supprimé. Redicte la liste des ingrédients.",
     );
     expect(alert).not.toHaveTextContent(/adresse|analyse|quota|imports/i);
+  });
+
+  it("403 : message du catalogue et indication de la source fictive, dans la même alerte que le 404", async () => {
+    mocks.importConfirm.mockRejectedValue(
+      new ApiError(403, "Tu n'as pas accès à cette ressource"),
+    );
+    const user = userEvent.setup();
+    mount(VOICE_LABELS);
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Un ingrédient de cette recette n'est pas dans ton catalogue. Redicte la liste des ingrédients.",
+    );
+    expect(alert).not.toHaveTextContent(/adresse|analyse|quota|imports|accès/i);
+    // Le brouillon reste à l'écran : rien n'est perdu.
+    expect(screen.getByLabelText(/^Titre/)).toHaveValue("Soupe");
+    expect(mocks.importConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("403 avec la source web : renvoie à l'adresse", async () => {
+    mocks.importConfirm.mockRejectedValue(new ApiError(403, "x"));
+    const user = userEvent.setup();
+    mount(WEB_REVIEW_LABELS);
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /n'est pas dans ton catalogue\. Reviens à l'adresse et relance l'analyse/,
+    );
   });
 
   it("n'écrit aucun mot propre à une adresse web ou au quota avec une autre source", async () => {

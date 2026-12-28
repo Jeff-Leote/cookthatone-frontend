@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   get: vi.fn(),
   replaceSteps: vi.fn(),
+  addIngredient: vi.fn(),
   listIngredients: vi.fn(),
 }));
 
@@ -29,6 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       update: mocks.update,
       get: mocks.get,
       replaceSteps: mocks.replaceSteps,
+      addIngredient: mocks.addIngredient,
     },
     ingredients: { ...original.ingredients, list: mocks.listIngredients },
   };
@@ -341,5 +343,54 @@ describe("RecipeForm : longueur des textes (#111)", () => {
     const description = await screen.findByLabelText("Description");
     expect(description).toHaveValue(text(2300));
     expect(description).toHaveAccessibleDescription(/300 en trop/);
+  });
+});
+
+describe("RecipeForm : ingrédient d'un autre utilisateur, 403 (#117)", () => {
+  const farine = { id: "i1", name: "Farine", defaultUnit: "G" };
+  const FORBIDDEN = "Tu n'as pas accès à cette ressource";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.listIngredients.mockResolvedValue([farine]);
+    mocks.create.mockResolvedValue(recipe());
+    mocks.update.mockResolvedValue(recipe());
+    mocks.replaceSteps.mockResolvedValue(undefined);
+  });
+
+  it("création : affiche le refus lisible, garde la saisie et reste sur la page", async () => {
+    mocks.create.mockRejectedValue(new ApiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    render(<RecipeForm />);
+    const title = await screen.findByLabelText(/^Titre/);
+    await user.type(title, "Tarte");
+    await user.click(
+      await screen.findByRole("button", { name: /Ajouter un ingrédient/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /Ajouter une étape/ }));
+    await user.type(screen.getByLabelText("Étape 1"), "Mélanger");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(FORBIDDEN);
+    expect(title).toHaveValue("Tarte");
+    expect(screen.getByLabelText("Étape 1")).toHaveValue("Mélanger");
+    expect(screen.getByLabelText("Ingrédient")).toHaveValue("i1");
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+  });
+
+  it("modification : le 403 d'une ligne de recette garde la saisie", async () => {
+    mocks.get.mockResolvedValue(recipe());
+    mocks.addIngredient.mockRejectedValue(new ApiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await user.click(
+      await screen.findByRole("button", { name: /Ajouter un ingrédient/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(FORBIDDEN);
+    expect(screen.getByLabelText(/^Titre/)).toHaveValue("Tarte aux pommes");
+    expect(screen.getByLabelText("Ingrédient")).toHaveValue("i1");
+    expect(push).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import IngredientsPage from "../page";
 import { ApiError } from "@/lib/api";
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  remove: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -20,7 +21,18 @@ vi.mock("@/lib/api", async (importOriginal) => {
       list: mocks.list,
       create: mocks.create,
       update: mocks.update,
+      remove: mocks.remove,
     },
+  };
+});
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
   };
 });
 
@@ -411,5 +423,179 @@ describe("Catalogue d'ingrédients : changement d'unité refusé (#116)", () => 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Trop de demandes en peu de temps : réessaie dans une minute",
     );
+  });
+});
+
+describe("Catalogue d'ingrédients : ingrédient d'un autre utilisateur, 403 (#117)", () => {
+  const carotte = { id: "i1", name: "Carotte", defaultUnit: "G" };
+  const farine = { id: "i2", name: "Farine", defaultUnit: "G" };
+  const sel = { id: "i3", name: "Sel", defaultUnit: "G" };
+  const FORBIDDEN = () =>
+    new ApiError(403, "Tu n'as pas accès à cette ressource");
+  const NEUTRAL = "Cet ingrédient n'est plus disponible dans ton catalogue.";
+
+  function rowNames() {
+    return screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.querySelector("td")?.textContent);
+  }
+
+  // Le catalogue rechargé ne contient plus l'ingrédient concerné.
+  async function expectReloaded(names: string[]) {
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(rowNames()).toEqual(names));
+  }
+
+  beforeEach(() => {
+    mocks.list.mockResolvedValue([carotte, farine, sel]);
+  });
+
+  it("renommage : ferme l'édition, recharge la liste et affiche le message neutre", async () => {
+    mocks.update.mockRejectedValue(FORBIDDEN());
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Renommer Carotte" }),
+    );
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.type(screen.getByLabelText(/Nouveau nom/), "x{Enter}");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(NEUTRAL);
+    expect(alert).not.toHaveTextContent(/accès/);
+    expect(screen.queryByLabelText(/Nouveau nom/)).not.toBeInTheDocument();
+    await expectReloaded(["Farine", "Sel"]);
+    expect(screen.getByRole("alert")).toHaveTextContent(NEUTRAL);
+  });
+
+  it("unité : garde la page, recharge la liste et affiche le message neutre", async () => {
+    mocks.update.mockRejectedValue(FORBIDDEN());
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.selectOptions(
+      await screen.findByLabelText("Unité de Carotte"),
+      "KG",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(NEUTRAL);
+    await expectReloaded(["Farine", "Sel"]);
+    expect(screen.getByRole("alert")).toHaveTextContent(NEUTRAL);
+  });
+
+  it("unité : un 404 recharge aussi la liste, avec le message du serveur", async () => {
+    mocks.update.mockRejectedValue(new ApiError(404, "Ingrédient introuvable"));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.selectOptions(
+      await screen.findByLabelText("Unité de Carotte"),
+      "KG",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ingrédient introuvable",
+    );
+    await expectReloaded(["Farine", "Sel"]);
+  });
+
+  it("unité : un renommage ouvert sur une autre ligne reste ouvert", async () => {
+    mocks.update.mockRejectedValue(FORBIDDEN());
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Renommer Sel" }),
+    );
+    const field = screen.getByLabelText("Nouveau nom de Sel");
+    await user.type(field, "x");
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.selectOptions(screen.getByLabelText("Unité de Carotte"), "KG");
+    expect(await screen.findByText(NEUTRAL)).toBeInTheDocument();
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Renommer Carotte" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Nouveau nom de Sel")).toHaveValue("Selx");
+  });
+
+  it("équivalence : recharge la liste et affiche le message neutre", async () => {
+    mocks.update.mockRejectedValue(FORBIDDEN());
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    const field = await screen.findByLabelText(
+      /Poids d'une c\. à soupe de Carotte/,
+    );
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.type(field, "12");
+    await user.tab();
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith("i1", {
+        gramsPerTablespoon: 12,
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(NEUTRAL);
+    await expectReloaded(["Farine", "Sel"]);
+  });
+
+  it("suppression : recharge la liste et affiche le message neutre", async () => {
+    mocks.remove.mockRejectedValue(FORBIDDEN());
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Retirer Carotte du catalogue",
+      }),
+    );
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Retirer",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(NEUTRAL);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "Impossible de supprimer",
+    );
+    await expectReloaded(["Farine", "Sel"]);
+  });
+
+  it("suppression : un 404 retire la ligne et recharge, sans message d'erreur", async () => {
+    mocks.remove.mockRejectedValue(new ApiError(404, "Ingrédient introuvable"));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Retirer Carotte du catalogue",
+      }),
+    );
+    mocks.list.mockResolvedValue([farine, sel]);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Retirer",
+      }),
+    );
+    await expectReloaded(["Farine", "Sel"]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("suppression : un autre échec garde le message générique, sans recharger", async () => {
+    mocks.remove.mockRejectedValue(new ApiError(500, "Erreur"));
+    const user = userEvent.setup();
+    render(<IngredientsPage />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Retirer Carotte du catalogue",
+      }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Retirer",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Impossible de supprimer cet ingrédient.",
+    );
+    expect(mocks.list).toHaveBeenCalledTimes(1);
   });
 });

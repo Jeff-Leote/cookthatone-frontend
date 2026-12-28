@@ -14,6 +14,10 @@ import {
   stock as stockApi,
 } from "@/lib/api";
 import { getExpiryStatus, UNIT_LABEL } from "@/lib/format";
+import {
+  INGREDIENT_UNAVAILABLE_MESSAGE,
+  isIngredientGoneError,
+} from "@/lib/ingredient-access";
 import { busyErrorText, retryDelayMs } from "@/lib/stock-busy";
 import type { Ingredient, StockItem, Unit } from "@/lib/types";
 import { useRetryLock } from "@/lib/useRetryLock";
@@ -89,6 +93,17 @@ export default function StockPage() {
       const busy = busyErrorText(err);
       if (busy !== null) {
         return { message: busy, retryAfterMs: retryDelayMs(err) };
+      }
+      if (isIngredientGoneError(err)) {
+        // Ingrédient inconnu ou d'un autre catalogue (liste périmée) : le formulaire reste
+        // ouvert avec la quantité et la date saisies, la liste est rechargée.
+        ingredientsApi
+          .list()
+          .then(setCatalogue)
+          .catch(() => {
+            // La liste affichée reste celle d'avant ; le message ci-dessous demeure.
+          });
+        return { message: INGREDIENT_UNAVAILABLE_MESSAGE };
       }
       setError(
         err instanceof ApiError
