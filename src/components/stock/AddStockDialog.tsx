@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { UNIT_LABEL } from "@/lib/format";
 import type { Ingredient, Unit } from "@/lib/types";
 import { useRetryLock } from "@/lib/useRetryLock";
 import { useSlowRequest } from "@/lib/useSlowRequest";
+import { DialogCloseButton } from "@/components/ui/DialogCloseButton";
 
 // Refus de l'ajout : le formulaire reste ouvert, avec sa saisie, et affiche
 // `message` dans son alerte. `retryAfterMs` bloque le bouton le temps d'un
@@ -94,16 +94,9 @@ export function AddStockDialog({
       onClose={onClose}
       className="w-full max-w-sm rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/60"
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
+      <div className="flex items-center justify-between border-b border-border px-5 py-2">
         <h2 className="font-heading text-base font-medium">Ajouter au stock</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fermer"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-foreground-secondary hover:text-foreground"
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
+        <DialogCloseButton onClick={onClose} />
       </div>
 
       {ingredients.length === 0 ? (
