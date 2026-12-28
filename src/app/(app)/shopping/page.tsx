@@ -357,7 +357,7 @@ export default function ShoppingPage() {
                         onClick={() =>
                           handleToggleAll(list, checkedCount < totalCount)
                         }
-                        className="text-sm text-accent underline-offset-2 hover:underline"
+                        className="inline-flex min-h-11 items-center text-sm text-accent underline-offset-2 hover:underline"
                       >
                         {checkedCount < totalCount
                           ? "Tout cocher"

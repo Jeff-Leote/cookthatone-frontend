@@ -100,7 +100,7 @@ export function AddStockDialog({
           type="button"
           onClick={onClose}
           aria-label="Fermer"
-          className="rounded-md p-1 text-foreground-secondary hover:text-foreground"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-foreground-secondary hover:text-foreground"
         >
           <X size={18} aria-hidden="true" />
         </button>
@@ -124,7 +124,7 @@ export function AddStockDialog({
               id="stock-ingredient"
               value={ingredientId}
               onChange={(e) => setIngredientId(e.target.value)}
-              className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+              className="min-h-11 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
             >
               <option value="" disabled>
                 Choisis un ingrédient
@@ -140,6 +140,7 @@ export function AddStockDialog({
             <Field
               label="Quantité"
               name="quantity"
+              className="min-h-11"
               type="number"
               min={0}
               step="any"
@@ -171,6 +172,7 @@ export function AddStockDialog({
           <Field
             label="Date de péremption"
             name="expiresAt"
+            className="min-h-11"
             type="date"
             hint="Facultatif"
           />

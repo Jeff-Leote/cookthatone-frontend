@@ -161,3 +161,31 @@ describe("Courses : dévalidation d'une liste (#116)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(RATE_LIMIT_TEXT);
   });
 });
+
+describe("Courses : cibles tactiles de 44 px (#120)", () => {
+  it("donne min-h-11 au bouton « Tout cocher »", async () => {
+    mockList(false);
+    render(<ShoppingPage />);
+    expect(
+      await screen.findByRole("button", { name: "Tout décocher" }),
+    ).toHaveClass("min-h-11");
+  });
+
+  it("donne min-h-11 aux champs et à la fermeture du formulaire de génération", async () => {
+    mockList(false);
+    const user = userEvent.setup();
+    render(<ShoppingPage />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Générer une liste de courses/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(/^Du/)).toHaveClass("min-h-11");
+    expect(within(dialog).getByLabelText(/^Au/)).toHaveClass("min-h-11");
+    expect(within(dialog).getByRole("button", { name: "Fermer" })).toHaveClass(
+      "min-h-11",
+      "min-w-11",
+    );
+  });
+});

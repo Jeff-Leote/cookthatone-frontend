@@ -219,7 +219,7 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 
 ### Inputs / Fields
 
-- **Style :** bordure `#2a2a2a`, fond `surface` (`#141414`), texte blanc, `rounded-lg` (8px), `px-3.5 py-2.5` (44px de hauteur).
+- **Style :** bordure `#2a2a2a`, fond `surface` (`#141414`), texte blanc, `rounded-lg` (8px), `px-3.5 py-2.5`, avec `min-h-11` pour atteindre 44px de hauteur (`py-2.5` seul donne environ 42px).
 - **Focus :** bordure passe à `accent` (`#c8ff3e` en sombre, `#3f6212` en clair) — pas d'anneau séparé sur les champs, la bordure suffit.
 - **Error :** bordure `danger` (`#f87171`), message d'erreur en rouge (`text-xs text-danger`) avec `role="alert"`.
 - **Label :** `text-xs font-medium uppercase tracking-wide text-foreground-secondary`, toujours au-dessus.
@@ -262,7 +262,7 @@ Les écritures de stock peuvent répondre 409, 429 ou 503 sans rien écrire ; re
 ### Do:
 
 - **Do** utiliser l'accent (`#c8ff3e` en sombre, `#3f6212` en clair) uniquement pour les actions primaires, l'état actif et le focus — jamais pour la décoration ni les icônes passives.
-- **Do** maintenir au moins 44px de hauteur sur toutes les cibles tactiles (`py-3` = 44px avec `text-sm`).
+- **Do** maintenir au moins 44px de hauteur sur toutes les cibles tactiles (`py-3` = 44px avec `text-sm` pour un bouton avec texte ; champs, sélecteurs, boutons-icônes et boutons-texte sans `py-` : ajouter `min-h-11`, et `min-w-11` pour une icône seule).
 - **Do** utiliser `role="status"` pour les confirmations de succès et `role="alert"` pour les erreurs — les deux sont distincts.
 - **Do** afficher un état vide illustré (icône + texte + CTA) sur toute liste ou page pouvant être vide.
 - **Do** utiliser `<dialog>` natif avec `showModal()` pour toute modale ou confirmation de suppression.
