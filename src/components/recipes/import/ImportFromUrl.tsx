@@ -135,7 +135,7 @@ export function ImportFromUrl({
             autoComplete="off"
             required
             hint="Adresse de la page, commençant par https://"
-            className="min-h-11 aria-invalid:border-danger"
+            className="aria-invalid:border-danger"
             aria-invalid={error?.kind === "refused" ? true : undefined}
             aria-describedby={describedBy}
             value={url}

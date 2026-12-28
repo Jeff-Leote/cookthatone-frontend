@@ -432,7 +432,6 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
             autoComplete="off"
             hint="Adresse de la page d'origine, commençant par https://"
             error={sourceUrlError ?? undefined}
-            className="min-h-11"
             value={sourceUrl}
             onChange={(e) => {
               setSourceUrl(e.target.value);
@@ -477,7 +476,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                     onChange={(e) =>
                       changeRowIngredient(row.key, e.target.value)
                     }
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   >
                     {catalogue?.map((ing) => (
                       <option key={ing.id} value={ing.id}>
@@ -499,7 +498,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                     onChange={(e) =>
                       updateIngredientRow(row.key, { quantity: e.target.value })
                     }
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   />
                 </div>
                 <div className="flex w-28 flex-col gap-1.5">
@@ -515,7 +514,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                       })
                     }
                     disabled={unitOptions.length === 1 && !legacyUnit}
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   >
                     {legacyUnit && (
                       <option value={row.unit}>

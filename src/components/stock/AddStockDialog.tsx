@@ -140,7 +140,6 @@ export function AddStockDialog({
             <Field
               label="Quantité"
               name="quantity"
-              className="min-h-11"
               type="number"
               min={0}
               step="any"
@@ -172,7 +171,6 @@ export function AddStockDialog({
           <Field
             label="Date de péremption"
             name="expiresAt"
-            className="min-h-11"
             type="date"
             hint="Facultatif"
           />
