@@ -328,7 +328,7 @@ export function RecipeDraftReview({
             label="Titre"
             required
             maxLength={MAX_TITLE_LENGTH}
-            className="min-h-11 aria-invalid:border-danger"
+            className="aria-invalid:border-danger"
             aria-invalid={invalidTitle || undefined}
             aria-describedby={invalidTitle ? ids.alert : undefined}
             value={review.title}
@@ -362,7 +362,7 @@ export function RecipeDraftReview({
               type="number"
               inputMode="numeric"
               min={0}
-              className="min-h-11 aria-invalid:border-danger"
+              className="aria-invalid:border-danger"
               value={review.prepTimeMin}
               onChange={(e) => patch({ prepTimeMin: e.target.value })}
             />
@@ -372,7 +372,7 @@ export function RecipeDraftReview({
               type="number"
               inputMode="numeric"
               min={0}
-              className="min-h-11 aria-invalid:border-danger"
+              className="aria-invalid:border-danger"
               value={review.cookTimeMin}
               onChange={(e) => patch({ cookTimeMin: e.target.value })}
             />
@@ -382,7 +382,7 @@ export function RecipeDraftReview({
               type="number"
               inputMode="numeric"
               min={1}
-              className="min-h-11 aria-invalid:border-danger"
+              className="aria-invalid:border-danger"
               value={review.servings}
               onChange={(e) => patch({ servings: e.target.value })}
             />

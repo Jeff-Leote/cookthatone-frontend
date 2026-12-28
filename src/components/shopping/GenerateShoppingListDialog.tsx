@@ -96,7 +96,6 @@ export function GenerateShoppingListDialog({
           <Field
             label="Du"
             name="periodStart"
-            className="min-h-11"
             type="date"
             defaultValue={defaultIso}
             required
@@ -104,7 +103,6 @@ export function GenerateShoppingListDialog({
           <Field
             label="Au"
             name="periodEnd"
-            className="min-h-11"
             type="date"
             defaultValue={defaultIso}
             required

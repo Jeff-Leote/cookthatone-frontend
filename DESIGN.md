@@ -219,7 +219,7 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 
 ### Inputs / Fields
 
-- **Style :** bordure `#2a2a2a`, fond `surface` (`#141414`), texte blanc, `rounded-lg` (8px), `px-3.5 py-2.5`, avec `min-h-11` pour atteindre 44px de hauteur (`py-2.5` seul donne environ 42px).
+- **Style :** bordure `#2a2a2a`, fond `surface` (`#141414`), texte blanc, `rounded-lg` (8px), `px-3.5 py-2.5`. **Le composant `Field` porte la règle des 44px** : son `<input>` a `min-h-11` dans sa classe de base (`py-2.5` seul donne environ 42px), donc aucun écran n'a à l'ajouter. Ne pas repasser `min-h-11` en `className` d'un `Field`. Un sélecteur (`<select>`) ou un champ posé sans `Field` (recherche, ligne de tableau) doit porter `min-h-11` lui-même ; un `<textarea>` dépasse déjà 44px avec ses `rows`.
 - **Focus :** bordure passe à `accent` (`#c8ff3e` en sombre, `#3f6212` en clair) — pas d'anneau séparé sur les champs, la bordure suffit.
 - **Error :** bordure `danger` (`#f87171`), message d'erreur en rouge (`text-xs text-danger`) avec `role="alert"`.
 - **Label :** `text-xs font-medium uppercase tracking-wide text-foreground-secondary`, toujours au-dessus.

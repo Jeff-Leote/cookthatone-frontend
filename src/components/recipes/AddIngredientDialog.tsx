@@ -87,7 +87,7 @@ export function AddIngredientDialog({
             id="new-ingredient-unit"
             value={unit}
             onChange={(e) => setUnit(e.target.value as Unit)}
-            className="rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+            className="min-h-11 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
           >
             {UNITS.map((u) => (
               <option key={u} value={u}>
