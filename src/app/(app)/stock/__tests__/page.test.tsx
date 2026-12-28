@@ -106,6 +106,65 @@ describe("Stock : ajout d'un article (#116)", () => {
     );
   });
 
+  it.each([
+    [403, "Tu n'as pas accès à cette ressource"],
+    [404, "Ingrédient introuvable"],
+  ] as const)(
+    "%i : message neutre, formulaire ouvert sans ingrédient choisi, saisie conservée, puis nouvel ajout",
+    async (status, serverMessage) => {
+      const farine: Ingredient = {
+        id: "i2",
+        name: "Farine",
+        defaultUnit: "KG",
+      };
+      mocks.create.mockRejectedValueOnce(new ApiError(status, serverMessage));
+      mocks.create.mockResolvedValue(undefined);
+      const user = userEvent.setup();
+      render(<StockPage />);
+      const dialog = await openAddDialog(user);
+      const quantity = within(dialog).getByLabelText(/^Quantité/);
+      await user.clear(quantity);
+      await user.type(quantity, "350");
+      // Le catalogue rechargé ne contient plus l'ingrédient choisi.
+      mocks.ingredients.mockResolvedValue([farine]);
+      await user.click(within(dialog).getByRole("button", { name: "Ajouter" }));
+
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "Cet ingrédient n'est plus disponible dans ton catalogue.",
+      );
+      expect(alert).not.toHaveTextContent(/accès|introuvable/);
+      expect(dialog).toHaveAttribute("open");
+      expect(quantity).toHaveValue(350);
+      expect(mocks.ingredients).toHaveBeenCalledTimes(2);
+
+      // Aucun repli sur un autre ingrédient : le choix est vide, l'ajout bloqué.
+      const select = within(dialog).getByLabelText("Ingrédient");
+      await waitFor(() => expect(select).toHaveValue(""));
+      expect(
+        within(dialog).getByRole("option", { name: "Choisis un ingrédient" }),
+      ).toBeDisabled();
+      expect(
+        within(dialog).getByRole("button", { name: "Ajouter" }),
+      ).toBeDisabled();
+      expect(dialog).toHaveTextContent("—");
+      expect(quantity).toHaveValue(350);
+      expect(mocks.create).toHaveBeenCalledTimes(1);
+
+      // Après un nouveau choix, l'ajout part avec cet ingrédient et la saisie.
+      await user.selectOptions(select, "i2");
+      const add = within(dialog).getByRole("button", { name: "Ajouter" });
+      expect(add).toBeEnabled();
+      await user.click(add);
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+      expect(mocks.create.mock.calls[1][0]).toMatchObject({
+        ingredientId: "i2",
+        quantity: 350,
+        unit: "KG",
+      });
+    },
+  );
+
   it("efface le refus quand le formulaire est rouvert", async () => {
     mocks.create.mockRejectedValue(new ApiError(503, "Le serveur est occupé"));
     const user = userEvent.setup();

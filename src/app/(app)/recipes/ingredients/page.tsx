@@ -16,6 +16,10 @@ import { CharacterCount } from "@/components/ui/CharacterCount";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ApiError, ingredients as ingredientsApi } from "@/lib/api";
 import { UNIT_LABEL } from "@/lib/format";
+import {
+  INGREDIENT_UNAVAILABLE_MESSAGE,
+  isIngredientGoneError,
+} from "@/lib/ingredient-access";
 import { MAX_INGREDIENT_NAME_LENGTH } from "@/lib/limits";
 import type { Ingredient, Unit } from "@/lib/types";
 import { EQUIVALENCE_EXAMPLES } from "@/lib/units";
@@ -40,6 +44,15 @@ function parseEquivalence(raw: string): number | null | "invalid" {
 
 const nameCollator = new Intl.Collator("fr", { sensitivity: "base" });
 
+// Message d'un ingrédient devenu inaccessible : le texte du serveur pour un 404
+// (« Ingrédient introuvable »), un texte neutre pour un 403 (l'ingrédient d'un
+// autre utilisateur : le message du serveur n'est pas parlant ici).
+function goneMessage(error: { status: number }, fallback: string): string {
+  return error.status === 403
+    ? INGREDIENT_UNAVAILABLE_MESSAGE
+    : apiErrorText(error, fallback);
+}
+
 function sortByName(list: Ingredient[]): Ingredient[] {
   return [...list].sort((a, b) => nameCollator.compare(a.name, b.name));
 }
@@ -48,7 +61,7 @@ interface RenameFormProps {
   ingredient: Ingredient;
   onSaved: (updated: Ingredient) => void;
   onCancel: () => void;
-  /** L'ingrédient n'existe plus (404) : la page ferme l'édition et recharge. */
+  /** L'ingrédient n'est plus accessible (404, 403) : la page ferme l'édition et recharge. */
   onMissing: (message: string) => void;
   onBusyChange: (busy: boolean) => void;
 }
@@ -105,14 +118,10 @@ function RenameForm({
       onSaved(updated);
     } catch (err) {
       // La saisie est conservée : l'utilisateur corrige sans tout retaper.
-      const message = apiErrorText(
-        err,
-        "Impossible de renommer cet ingrédient.",
-      );
-      if (err instanceof ApiError && err.status === 404) {
-        onMissing(message);
+      if (isIngredientGoneError(err)) {
+        onMissing(goneMessage(err, "Impossible de renommer cet ingrédient."));
       } else {
-        setError(message);
+        setError(apiErrorText(err, "Impossible de renommer cet ingrédient."));
         input.current?.focus();
       }
     } finally {
@@ -266,6 +275,13 @@ export default function IngredientsPage() {
           current?.map((i) => (i.id === ingredient.id ? updated : i)) ?? null,
       );
     } catch (err) {
+      if (isIngredientGoneError(err)) {
+        handleMissing(
+          goneMessage(err, "Impossible de modifier l'unité."),
+          ingredient.id,
+        );
+        return;
+      }
       if (isBusyError(err)) {
         retryLock.lock(`unit-${ingredient.id}`, retryDelayMs(err));
       }
@@ -304,6 +320,13 @@ export default function IngredientsPage() {
           current?.map((i) => (i.id === ingredient.id ? updated : i)) ?? null,
       );
     } catch (err) {
+      if (isIngredientGoneError(err)) {
+        handleMissing(
+          goneMessage(err, "Impossible de modifier l'équivalence."),
+          ingredient.id,
+        );
+        return;
+      }
       setError(apiErrorText(err, "Impossible de modifier l'équivalence."));
     } finally {
       setUpdatingId(null);
@@ -320,10 +343,11 @@ export default function IngredientsPage() {
     setEditingId(null);
   }
 
-  // L'ingrédient a disparu : le message passe dans l'alerte de la page (la
-  // ligne en édition se ferme) et la liste est rechargée.
-  function handleMissing(message: string) {
-    setEditingId(null);
+  // L'ingrédient n'est plus accessible : le message passe dans l'alerte de la
+  // page, la ligne en édition se ferme si c'est la sienne (le renommage d'une
+  // autre ligne reste ouvert) et la liste est rechargée.
+  function handleMissing(message: string, ingredientId: string) {
+    setEditingId((current) => (current === ingredientId ? null : current));
     setError(message);
     ingredientsApi
       .list()
@@ -358,8 +382,26 @@ export default function IngredientsPage() {
       setItems(
         (current) => current?.filter((i) => i.id !== ingredient.id) ?? null,
       );
-    } catch {
-      setError("Impossible de supprimer cet ingrédient.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // Déjà retiré ailleurs : le résultat voulu est atteint, sans message.
+        setItems(
+          (current) => current?.filter((i) => i.id !== ingredient.id) ?? null,
+        );
+        ingredientsApi
+          .list()
+          .then(setItems)
+          .catch(() => {
+            // La liste affichée reste celle d'avant.
+          });
+      } else if (isIngredientGoneError(err)) {
+        handleMissing(
+          goneMessage(err, "Impossible de supprimer cet ingrédient."),
+          ingredient.id,
+        );
+      } else {
+        setError("Impossible de supprimer cet ingrédient.");
+      }
     } finally {
       setRemovingId(null);
     }
@@ -517,7 +559,9 @@ export default function IngredientsPage() {
                       ingredient={ingredient}
                       onSaved={handleRenamed}
                       onCancel={closeRename}
-                      onMissing={handleMissing}
+                      onMissing={(message) =>
+                        handleMissing(message, ingredient.id)
+                      }
                       onBusyChange={setRenaming}
                     />
                   </td>

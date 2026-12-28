@@ -112,8 +112,8 @@ export function quotaText(quota: ImportQuota | null): string | null {
   return `Il te reste ${quota.remaining} ${plural(quota.remaining, "import", "imports")} aujourd'hui sur ${quota.limit}.`;
 }
 
-/** Fin du message du 404 à la confirmation, pour la source web. */
+/** Fin du message du 404 et du 403 à la confirmation, pour la source web. */
 export const WEB_CONFIRM_HINTS: ConfirmErrorHints = {
-  notFound:
+  reconcileHint:
     "Reviens à l'adresse et relance l'analyse pour mettre à jour le rapprochement (compte dans tes imports du jour ; tes modifications actuelles seront perdues).",
 };

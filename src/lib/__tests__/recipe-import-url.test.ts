@@ -125,6 +125,23 @@ describe("source web : indication du 404 à la confirmation", () => {
   });
 });
 
+describe("source web : indication du 403 à la confirmation", () => {
+  it("renvoie à l'adresse comme le 404, sans reprendre le texte du serveur", () => {
+    const result = describeConfirmError(
+      new ApiError(403, "Tu n'as pas accès à cette ressource"),
+      WEB_CONFIRM_HINTS,
+    );
+    expect(result.kind).toBe("forbidden");
+    expect(result.message).toContain(
+      "Un ingrédient de cette recette n'est pas dans ton catalogue.",
+    );
+    expect(result.message).toContain(
+      "Reviens à l'adresse et relance l'analyse pour mettre à jour le rapprochement",
+    );
+    expect(result.message).not.toContain("accès");
+  });
+});
+
 describe("quotaText", () => {
   it("n'affiche rien tant que le compteur n'est pas connu", () => {
     expect(quotaText(null)).toBeNull();
