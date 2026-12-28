@@ -8,6 +8,8 @@ import { RecipePickerDialog } from "@/components/calendar/RecipePickerDialog";
 import { PortionsDialog } from "@/components/calendar/PortionsDialog";
 import { MoveMealDialog } from "@/components/calendar/MoveMealDialog";
 import { ApiError, calendar } from "@/lib/api";
+import { busyErrorText, retryDelayMs } from "@/lib/stock-busy";
+import { useRetryLock } from "@/lib/useRetryLock";
 import {
   addDays,
   formatWeekRange,
@@ -34,6 +36,9 @@ export default function CalendarPage() {
   );
   const [confirmRemoveEntry, setConfirmRemoveEntry] =
     useState<CalendarEntry | null>(null);
+
+  // Un refus « réessaie dans un instant » bloque brièvement le repas concerné.
+  const retryLock = useRetryLock();
 
   const weekDays = getWeekDays(weekStart);
 
@@ -107,12 +112,23 @@ export default function CalendarPage() {
     }
   }
 
+  // Message d'une écriture de stock refusée : celui du serveur pour un 409, un
+  // 429 ou un 503 (et le repas est bloqué le temps du délai), sinon `fallback`.
+  function stockWriteError(err: unknown, entryId: string, fallback: string) {
+    const busy = busyErrorText(err);
+    if (busy === null) return fallback;
+    retryLock.lock(entryId, retryDelayMs(err));
+    return busy;
+  }
+
   async function handleValidate(entry: CalendarEntry) {
     try {
       await calendar.validate(entry.id, { done: true });
       loadEntries();
-    } catch {
-      setError("Impossible de valider ce repas.");
+    } catch (err) {
+      setError(
+        stockWriteError(err, entry.id, "Impossible de valider ce repas."),
+      );
     }
   }
 
@@ -125,8 +141,14 @@ export default function CalendarPage() {
       });
       setValidateEntry(null);
       loadEntries();
-    } catch {
-      setError("Impossible de valider ce repas.");
+    } catch (err) {
+      setError(
+        stockWriteError(
+          err,
+          validateEntry.id,
+          "Impossible de valider ce repas.",
+        ),
+      );
       setValidateEntry(null);
     }
   }
@@ -158,8 +180,10 @@ export default function CalendarPage() {
     try {
       await calendar.remove(entry.id);
       loadEntries();
-    } catch {
-      setError("Impossible de retirer ce repas.");
+    } catch (err) {
+      setError(
+        stockWriteError(err, entry.id, "Impossible de retirer ce repas."),
+      );
     }
   }
 
@@ -289,6 +313,9 @@ export default function CalendarPage() {
                         }
                         onMove={() => entry && setMoveEntry(entry)}
                         onRemove={() => entry && handleRemove(entry)}
+                        retryLocked={
+                          entry ? retryLock.isLocked(entry.id) : false
+                        }
                       />
                     </div>
                   );
@@ -326,6 +353,9 @@ export default function CalendarPage() {
                         }
                         onMove={() => entry && setMoveEntry(entry)}
                         onRemove={() => entry && handleRemove(entry)}
+                        retryLocked={
+                          entry ? retryLock.isLocked(entry.id) : false
+                        }
                       />
                     </div>
                   );
@@ -367,6 +397,11 @@ export default function CalendarPage() {
       <ConfirmDialog
         open={confirmRemoveEntry !== null}
         title={`Retirer « ${confirmRemoveEntry?.recipe?.title ?? "ce repas"} » du calendrier ?`}
+        description={
+          confirmRemoveEntry?.done
+            ? "Ce repas est validé : le stock consommé sera remis dans ton stock."
+            : undefined
+        }
         confirmLabel="Retirer"
         onConfirm={handleConfirmRemoveEntry}
         onClose={() => setConfirmRemoveEntry(null)}

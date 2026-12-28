@@ -359,3 +359,57 @@ describe("Catalogue d'ingrédients : renommer un ingrédient (#113)", () => {
     expect(screen.getByLabelText("Nouveau nom de Sel")).toHaveFocus();
   });
 });
+
+describe("Catalogue d'ingrédients : changement d'unité refusé (#116)", () => {
+  const carotte = { id: "i1", name: "Carotte", defaultUnit: "G" };
+  const REFUSALS = [
+    [
+      409,
+      "Une autre opération est en cours sur cet élément, réessaie dans un instant",
+    ],
+    [429, "Trop d'opérations de stock sont en cours, réessaie dans un instant"],
+    [503, "Le serveur est occupé, réessaie dans un instant"],
+  ] as const;
+
+  beforeEach(() => {
+    mocks.list.mockResolvedValue([carotte]);
+  });
+
+  async function changeUnit(user: ReturnType<typeof userEvent.setup>) {
+    render(<IngredientsPage />);
+    const select = await screen.findByLabelText("Unité de Carotte");
+    await user.selectOptions(select, "KG");
+    return select;
+  }
+
+  it.each(REFUSALS)(
+    "affiche le message du serveur pour un refus %i, garde l'ancienne unité et bloque le sélecteur",
+    async (status, message) => {
+      mocks.update.mockRejectedValue(new ApiError(status, message));
+      const user = userEvent.setup();
+      const select = await changeUnit(user);
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(select).toHaveValue("G");
+      expect(select).toBeDisabled();
+    },
+  );
+
+  it("libère le sélecteur après le délai", async () => {
+    mocks.update.mockRejectedValue(new ApiError(503, "x, réessaie"));
+    const user = userEvent.setup();
+    const select = await changeUnit(user);
+    await screen.findByRole("alert");
+    await waitFor(() => expect(select).toBeEnabled(), { timeout: 3000 });
+  });
+
+  it("affiche le texte fixe pour le 429 du limiteur global", async () => {
+    mocks.update.mockRejectedValue(
+      new ApiError(429, "ThrottlerException: Too Many Requests"),
+    );
+    const user = userEvent.setup();
+    await changeUnit(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Trop de demandes en peu de temps : réessaie dans une minute",
+    );
+  });
+});

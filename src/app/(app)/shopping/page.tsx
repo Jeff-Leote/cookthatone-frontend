@@ -7,6 +7,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { GenerateShoppingListDialog } from "@/components/shopping/GenerateShoppingListDialog";
 import { useSlowRequest } from "@/lib/useSlowRequest";
 import { ApiError, shopping } from "@/lib/api";
+import { busyErrorText, isBusyError, retryDelayMs } from "@/lib/stock-busy";
+import { useRetryLock } from "@/lib/useRetryLock";
 import {
   addMonths,
   formatMonthLabel,
@@ -51,6 +53,8 @@ export default function ShoppingPage() {
   const [confirmDeleteList, setConfirmDeleteList] =
     useState<ShoppingList | null>(null);
   const isRegenerateSlow = useSlowRequest(busyListId !== null);
+  // Un refus « réessaie dans un instant » bloque brièvement la liste concernée.
+  const retryLock = useRetryLock();
 
   const loadLists = useCallback(async () => {
     const all = await shopping.list();
@@ -180,10 +184,12 @@ export default function ShoppingPage() {
       const updated = await shopping.validate(list.id);
       setLists((prev) => prev?.map((l) => (l.id === list.id ? updated : l)));
     } catch (err) {
+      if (isBusyError(err)) retryLock.lock(list.id, retryDelayMs(err));
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible de valider les courses.",
+        busyErrorText(err) ??
+          (err instanceof ApiError
+            ? err.message
+            : "Impossible de valider les courses."),
       );
     } finally {
       setBusyListId(null);
@@ -204,10 +210,12 @@ export default function ShoppingPage() {
       const updated = await shopping.unvalidate(list.id);
       setLists((prev) => prev?.map((l) => (l.id === list.id ? updated : l)));
     } catch (err) {
+      if (isBusyError(err)) retryLock.lock(list.id, retryDelayMs(err));
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible de dévalider les courses.",
+        busyErrorText(err) ??
+          (err instanceof ApiError
+            ? err.message
+            : "Impossible de dévalider les courses."),
       );
     } finally {
       setBusyListId(null);
@@ -388,8 +396,14 @@ export default function ShoppingPage() {
                     <Button
                       type="button"
                       variant="secondary"
-                      onClick={() => handleUnvalidate(list)}
+                      onClick={
+                        retryLock.isLocked(list.id)
+                          ? undefined
+                          : () => handleUnvalidate(list)
+                      }
+                      aria-disabled={retryLock.isLocked(list.id) || undefined}
                       disabled={busy}
+                      className="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                     >
                       {busy ? "Dévalidation…" : "Dévalider"}
                     </Button>
@@ -453,9 +467,14 @@ export default function ShoppingPage() {
                 {!list.validated && totalCount > 0 && (
                   <Button
                     type="button"
-                    onClick={() => handleValidate(list)}
+                    onClick={
+                      retryLock.isLocked(list.id)
+                        ? undefined
+                        : () => handleValidate(list)
+                    }
+                    aria-disabled={retryLock.isLocked(list.id) || undefined}
                     disabled={busy || checkedCount === 0}
-                    className="self-end"
+                    className="self-end aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                   >
                     <Check size={16} aria-hidden="true" />{" "}
                     {busy ? "Validation…" : `Valider (${checkedCount})`}

@@ -20,6 +20,8 @@ import { MAX_INGREDIENT_NAME_LENGTH } from "@/lib/limits";
 import type { Ingredient, Unit } from "@/lib/types";
 import { EQUIVALENCE_EXAMPLES } from "@/lib/units";
 import { useSlowRequest } from "@/lib/useSlowRequest";
+import { busyErrorText, isBusyError, retryDelayMs } from "@/lib/stock-busy";
+import { useRetryLock } from "@/lib/useRetryLock";
 import { apiErrorText } from "@/lib/validation-messages";
 
 const UNITS = Object.keys(UNIT_LABEL) as Unit[];
@@ -191,6 +193,8 @@ export default function IngredientsPage() {
   // Ligne dont le bouton « Renommer » doit retrouver le focus à la fermeture.
   const restoreFocusId = useRef<string | null>(null);
   const isSlow = useSlowRequest(submitting || renaming);
+  // Un refus « réessaie dans un instant » bloque brièvement l'unité concernée.
+  const retryLock = useRetryLock();
 
   useEffect(() => {
     return () => {
@@ -262,7 +266,13 @@ export default function IngredientsPage() {
           current?.map((i) => (i.id === ingredient.id ? updated : i)) ?? null,
       );
     } catch (err) {
-      setError(apiErrorText(err, "Impossible de modifier l'unité."));
+      if (isBusyError(err)) {
+        retryLock.lock(`unit-${ingredient.id}`, retryDelayMs(err));
+      }
+      setError(
+        busyErrorText(err) ??
+          apiErrorText(err, "Impossible de modifier l'unité."),
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -525,7 +535,10 @@ export default function IngredientsPage() {
                     <select
                       id={`unit-${ingredient.id}`}
                       value={ingredient.defaultUnit}
-                      disabled={updatingId === ingredient.id}
+                      disabled={
+                        updatingId === ingredient.id ||
+                        retryLock.isLocked(`unit-${ingredient.id}`)
+                      }
                       onChange={(e) =>
                         handleUnitChange(ingredient, e.target.value as Unit)
                       }

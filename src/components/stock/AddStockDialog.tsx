@@ -6,7 +6,15 @@ import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { UNIT_LABEL } from "@/lib/format";
 import type { Ingredient, Unit } from "@/lib/types";
+import { useRetryLock } from "@/lib/useRetryLock";
 import { useSlowRequest } from "@/lib/useSlowRequest";
+
+// Refus « réessaie dans un instant » : le formulaire reste ouvert, avec sa
+// saisie, et affiche `message` dans son alerte.
+export interface StockSubmitRefusal {
+  message: string;
+  retryAfterMs: number;
+}
 
 interface AddStockDialogProps {
   open: boolean;
@@ -16,7 +24,7 @@ interface AddStockDialogProps {
     quantity: number;
     unit: Unit;
     expiresAt?: string;
-  }) => Promise<void>;
+  }) => Promise<StockSubmitRefusal | void>;
   onClose: () => void;
 }
 
@@ -29,6 +37,8 @@ export function AddStockDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [ingredientId, setIngredientId] = useState(ingredients[0]?.id ?? "");
   const [submitting, setSubmitting] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const retryLock = useRetryLock();
   const isSlow = useSlowRequest(submitting);
   // L'unité est celle de l'ingrédient, fixée à sa création : le stock, les
   // recettes et la liste de courses restent comparables.
@@ -40,6 +50,7 @@ export function AddStockDialog({
     if (!dialog) return;
     if (open && !dialog.open) {
       setIngredientId(ingredients[0]?.id ?? "");
+      setRefusal(null);
       dialog.showModal();
     }
     if (!open && dialog.open) dialog.close();
@@ -52,13 +63,18 @@ export function AddStockDialog({
     const expiresAt = String(data.get("expiresAt") || "");
     if (!ingredientId || !(quantity > 0)) return;
     setSubmitting(true);
+    setRefusal(null);
     try {
-      await onSubmit({
+      const result = await onSubmit({
         ingredientId,
         quantity,
         unit,
         expiresAt: expiresAt || undefined,
       });
+      if (result) {
+        setRefusal(result.message);
+        retryLock.lock("submit", result.retryAfterMs);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -152,7 +168,19 @@ export function AddStockDialog({
               Le serveur se réveille, encore quelques secondes…
             </p>
           )}
-          <Button type="submit" className="mt-1" disabled={submitting}>
+          {refusal && (
+            <p
+              role="alert"
+              className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+            >
+              {refusal}
+            </p>
+          )}
+          <Button
+            type="submit"
+            className="mt-1"
+            disabled={submitting || retryLock.isLocked("submit")}
+          >
             {submitting ? "Ajout…" : "Ajouter"}
           </Button>
         </form>
