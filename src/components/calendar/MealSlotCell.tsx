@@ -11,7 +11,14 @@ interface MealSlotCellProps {
   onValidateDifferent: () => void;
   onMove: () => void;
   onRemove: () => void;
+  // Une écriture de stock vient d'être refusée (« réessaie dans un instant ») :
+  // la validation et le retrait restent atteignables au clavier mais ne
+  // rejouent pas la demande pendant quelques secondes.
+  retryLocked?: boolean;
 }
+
+const LOCKED_CLASSES =
+  "aria-disabled:opacity-50 aria-disabled:cursor-not-allowed";
 
 export function MealSlotCell({
   entry,
@@ -22,6 +29,7 @@ export function MealSlotCell({
   onValidateDifferent,
   onMove,
   onRemove,
+  retryLocked = false,
 }: MealSlotCellProps) {
   const context = `${slotLabel} du ${dayLabel}`;
 
@@ -73,8 +81,9 @@ export function MealSlotCell({
             <Button
               type="button"
               variant="secondary"
-              onClick={onValidate}
-              className="px-2 min-h-[44px] text-xs"
+              onClick={retryLocked ? undefined : onValidate}
+              aria-disabled={retryLocked || undefined}
+              className={`px-2 min-h-[44px] text-xs ${LOCKED_CLASSES}`}
               aria-label={`Valider — ${context}, ${title}`}
             >
               Valider
@@ -82,8 +91,9 @@ export function MealSlotCell({
             <Button
               type="button"
               variant="ghost"
-              onClick={onValidateDifferent}
-              className="px-2 min-h-[44px] text-xs"
+              onClick={retryLocked ? undefined : onValidateDifferent}
+              aria-disabled={retryLocked || undefined}
+              className={`px-2 min-h-[44px] text-xs ${LOCKED_CLASSES}`}
               aria-label={`Valider avec une autre recette — ${context}, ${title}`}
             >
               Autre recette
@@ -102,8 +112,9 @@ export function MealSlotCell({
         <Button
           type="button"
           variant="ghost"
-          onClick={onRemove}
-          className="px-2 min-h-[44px] text-xs"
+          onClick={retryLocked ? undefined : onRemove}
+          aria-disabled={retryLocked || undefined}
+          className={`px-2 min-h-[44px] text-xs ${LOCKED_CLASSES}`}
           aria-label={`Retirer du calendrier — ${context}, ${title}`}
         >
           <X size={14} aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { ApiError, auth, recipes, setAccessToken } from "../api";
+import { ApiError, auth, recipes, setAccessToken, stock } from "../api";
 
 // Réinitialise le token d'accès en mémoire avant chaque test.
 // _refreshPromise se remet à null dans le finally de silentRefresh()
@@ -190,5 +190,33 @@ describe("api : import de recette", () => {
       .importPreview("https://exemple.fr/x")
       .catch((e: unknown) => e)) as ApiError;
     expect(error.quota).toBeUndefined();
+  });
+});
+
+describe("api : Retry-After des refus d'écriture de stock", () => {
+  async function refusal(headers?: Headers) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ...jsonResponse(503, { message: "Le serveur est occupé" }),
+        headers,
+      }),
+    );
+    return (await stock.remove("s1").catch((e: unknown) => e)) as ApiError;
+  }
+
+  it("expose le délai quand l'en-tête est lisible", async () => {
+    const error = await refusal(new Headers({ "Retry-After": "2" }));
+    expect(error.status).toBe(503);
+    expect(error.retryAfterSeconds).toBe(2);
+  });
+
+  it("laisse le délai absent quand l'en-tête manque ou est illisible", async () => {
+    expect((await refusal(new Headers())).retryAfterSeconds).toBeUndefined();
+    expect(
+      (await refusal(new Headers({ "Retry-After": "bientôt" })))
+        .retryAfterSeconds,
+    ).toBeUndefined();
+    expect((await refusal(undefined)).retryAfterSeconds).toBeUndefined();
   });
 });

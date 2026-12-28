@@ -245,6 +245,18 @@ Forme sobre, signal clair par la couleur. Tous les variants partagent la même f
 
 Composant `<dialog>` natif (`showModal()`). Fond `surface` (`#141414`), bordure `border-border`, `rounded-xl`, max-width `max-w-sm`. En-tête avec titre en Outfit + bouton fermer (X ghost). Backdrop : `bg-black/60` (dans les deux thèmes). Anneau de focus sur le premier bouton à l'ouverture.
 
+- **Alerte dans un formulaire modal :** quand le serveur refuse l'envoi d'un formulaire en `<dialog>` avec « réessaie dans un instant » (ajout au stock), la modale reste ouverte, la saisie est conservée et le message s'affiche dans une alerte `role="alert"` (`rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger`) juste au-dessus du bouton d'envoi, effacée à la réouverture. Les autres refus gardent le comportement habituel (la modale se ferme, l'alerte est celle de la page).
+- **Sélecteur de recette fermé après un refus :** pour « Autre recette », le sélecteur se ferme quand le serveur refuse la validation (le message de la page serait masqué par la modale) : il faut rouvrir « Autre recette » et rechoisir la recette.
+
+### Refus « réessaie dans un instant » du serveur
+
+Les écritures de stock peuvent répondre 409, 429 ou 503 sans rien écrire ; rejouer est sans risque. Le message du serveur (déjà en français) remplace le message générique, dans l'alerte existante de l'écran, sans perdre la saisie ni l'état d'édition.
+
+- **Blocage de 2 s de l'action refusée :** le bouton ou le champ concerné reçoit `aria-disabled="true"`, `opacity-50` et `cursor-not-allowed` (classes `aria-disabled:`). Le focus reste sur l'élément, le clic (ou la sortie du champ) est ignoré, aucune nouvelle tentative n'est lancée automatiquement ; la durée est celle de `Retry-After` quand le navigateur le lit, 2 s au plus. Le champ de quantité du stock passe en `readOnly` : sa valeur saisie reste, Entrée la rejoue une fois le blocage levé.
+- **Exceptions, vrai `disabled` :** le bouton « Ajouter » du formulaire d'ajout au stock, pendant l'envoi et le blocage, car il n'a plus à garder le focus (le formulaire reste lisible et l'alerte porte le message) ; le `<select>` d'unité d'un ingrédient, qui n'a pas d'équivalent `readOnly`.
+- **Le 429 du limiteur global n'est pas un refus de stock :** un 429 dont le message ne contient pas « réessaie dans un instant » (limiteur global de l'API, message anglais, attente pouvant aller jusqu'à une minute) affiche le texte fixe « Trop de demandes en peu de temps : réessaie dans une minute », avec le même blocage de 2 s.
+- **Retrait groupé du stock :** les suppressions partent une par une (l'API n'accepte que quelques écritures de stock par utilisateur). Au premier refus, on s'arrête : « X sur N articles retirés. » suivi du message ; les articles non traités restent sélectionnés. Un 404 compte comme un retrait réussi.
+
 ## Do's and Don'ts
 
 ### Do:

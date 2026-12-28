@@ -57,11 +57,14 @@ export interface ApiErrorDetails {
   messages?: string[];
   // Présent sur le 429 du quota d'imports : `remaining` vaut 0.
   quota?: ImportQuota;
+  // Délai de l'en-tête `Retry-After` en secondes, quand le navigateur le laisse lire.
+  retryAfterSeconds?: number;
 }
 
 export class ApiError extends Error {
   messages: string[];
   quota?: ImportQuota;
+  retryAfterSeconds?: number;
 
   constructor(
     public status: number,
@@ -72,7 +75,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.messages = details.messages ?? [message];
     this.quota = details.quota;
+    this.retryAfterSeconds = details.retryAfterSeconds;
   }
+}
+
+// `Retry-After` en secondes. Entre origines, le navigateur ne laisse lire que
+// les en-têtes que l'API expose : sinon la valeur est absente (`undefined`).
+function readRetryAfter(headers: Headers | undefined): number | undefined {
+  const raw = headers?.get("Retry-After");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
 function readQuota(value: unknown): ImportQuota | undefined {
@@ -104,7 +117,9 @@ async function request<T>(
 
   if (!res.ok) {
     let message = res.statusText;
-    const details: ApiErrorDetails = {};
+    const details: ApiErrorDetails = {
+      retryAfterSeconds: readRetryAfter(res.headers),
+    };
     try {
       const body = (await res.json()) as {
         message?: string | string[];
