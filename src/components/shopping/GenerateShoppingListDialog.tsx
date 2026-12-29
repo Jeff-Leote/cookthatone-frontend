@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiError, shopping } from "@/lib/api";
 import { toIsoDate } from "@/lib/date";
 import type { ShoppingList } from "@/lib/types";
+import { DialogCloseButton } from "@/components/ui/DialogCloseButton";
 
 interface GenerateShoppingListDialogProps {
   open: boolean;
@@ -74,18 +74,11 @@ export function GenerateShoppingListDialog({
       onCancel={onClose}
       className="w-full max-w-sm rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/60"
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
+      <div className="flex items-center justify-between border-b border-border px-5 py-2">
         <h2 className="font-heading text-base font-medium">
           Générer une liste de courses
         </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fermer"
-          className="rounded-md p-1 text-foreground-secondary hover:text-foreground"
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
+        <DialogCloseButton onClick={onClose} />
       </div>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
         <p className="text-sm text-foreground-secondary">

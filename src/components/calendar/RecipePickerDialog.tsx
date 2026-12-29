@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { recipes as recipesApi } from "@/lib/api";
 import type { Recipe } from "@/lib/types";
+import { DialogCloseButton } from "@/components/ui/DialogCloseButton";
 
 const MIN_SEARCH_LENGTH = 3;
 const PAGE_SIZE = 10;
@@ -180,16 +180,9 @@ export function RecipePickerDialog({
       onCancel={handleClose}
       className="w-full max-w-sm rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/60"
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
+      <div className="flex items-center justify-between border-b border-border px-5 py-2">
         <h2 className="font-heading text-base font-medium">{title}</h2>
-        <button
-          type="button"
-          onClick={handleClose}
-          aria-label="Fermer"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-foreground-secondary hover:text-foreground"
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
+        <DialogCloseButton onClick={handleClose} />
       </div>
 
       <div className="flex flex-col gap-1.5 border-b border-border px-5 py-3">
