@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
 import type { WeekDay } from "@/lib/date";
 import { MEAL_SLOT_LABEL } from "@/lib/format";
 import type { MealSlot } from "@/lib/types";
+import { DialogCloseButton } from "@/components/ui/DialogCloseButton";
 
 interface MoveMealDialogProps {
   open: boolean;
@@ -36,16 +36,9 @@ export function MoveMealDialog({
       onClose={onClose}
       className="w-full max-w-md rounded-xl border border-border bg-surface p-0 text-foreground backdrop:bg-black/60"
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
+      <div className="flex items-center justify-between border-b border-border px-5 py-2">
         <h2 className="font-heading text-base font-medium">Déplacer vers…</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fermer"
-          className="rounded-md p-1 text-foreground-secondary hover:text-foreground"
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
+        <DialogCloseButton onClick={onClose} />
       </div>
       <div className="grid grid-cols-2 gap-1.5 p-4 sm:grid-cols-4">
         {weekDays.map((day) =>

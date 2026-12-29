@@ -1,5 +1,9 @@
 import type {
   CalendarEntry,
+  ImportConfirmPayload,
+  ImportConfirmResult,
+  ImportPreview,
+  ImportQuota,
   Ingredient,
   MealSlot,
   Recipe,
@@ -48,14 +52,51 @@ async function silentRefresh(): Promise<boolean> {
   return _refreshPromise;
 }
 
+export interface ApiErrorDetails {
+  // Messages de validation tels que l'API les renvoie (liste), `message` les joint.
+  messages?: string[];
+  // Présent sur le 429 du quota d'imports : `remaining` vaut 0.
+  quota?: ImportQuota;
+  // Délai de l'en-tête `Retry-After` en secondes, quand le navigateur le laisse lire.
+  retryAfterSeconds?: number;
+}
+
 export class ApiError extends Error {
+  messages: string[];
+  quota?: ImportQuota;
+  retryAfterSeconds?: number;
+
   constructor(
     public status: number,
     message: string,
+    details: ApiErrorDetails = {},
   ) {
     super(message);
     this.name = "ApiError";
+    this.messages = details.messages ?? [message];
+    this.quota = details.quota;
+    this.retryAfterSeconds = details.retryAfterSeconds;
   }
+}
+
+// `Retry-After` en secondes. Entre origines, le navigateur ne laisse lire que
+// les en-têtes que l'API expose : sinon la valeur est absente (`undefined`).
+function readRetryAfter(headers: Headers | undefined): number | undefined {
+  const raw = headers?.get("Retry-After");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
+function readQuota(value: unknown): ImportQuota | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { limit, remaining } = value as Record<string, unknown>;
+  return typeof limit === "number" &&
+    Number.isFinite(limit) &&
+    typeof remaining === "number" &&
+    Number.isFinite(remaining)
+    ? { limit, remaining }
+    : undefined;
 }
 
 async function request<T>(
@@ -76,15 +117,25 @@ async function request<T>(
 
   if (!res.ok) {
     let message = res.statusText;
+    const details: ApiErrorDetails = {
+      retryAfterSeconds: readRetryAfter(res.headers),
+    };
     try {
-      const body = (await res.json()) as { message?: string | string[] };
-      message = Array.isArray(body.message)
-        ? body.message.join(", ")
-        : (body.message ?? message);
+      const body = (await res.json()) as {
+        message?: string | string[];
+        quota?: unknown;
+      };
+      if (Array.isArray(body.message)) {
+        message = body.message.join(", ");
+        details.messages = body.message.filter((m) => typeof m === "string");
+      } else {
+        message = body.message ?? message;
+      }
+      details.quota = readQuota(body.quota);
     } catch {
       // pas de corps JSON exploitable, on garde le statusText
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, details);
   }
 
   if (res.status === 204) return undefined as T;
@@ -172,10 +223,13 @@ export const recipes = {
     prepTimeMin?: number;
     cookTimeMin?: number;
     servings?: number;
+    // À omettre quand il n'y a pas de source : l'API refuse `null` à la création.
+    sourceUrl?: string;
     ingredients?: { ingredientId: string; quantity: number; unit: Unit }[];
     steps?: { stepOrder: number; instruction: string }[];
   }) =>
     request<Recipe>("/recipes", { method: "POST", body: JSON.stringify(data) }),
+  // `sourceUrl` : une chaîne remplace la source, `null` l'efface, l'absence ne change rien.
   update: (id: string, data: Partial<Recipe>) =>
     request<Recipe>(`/recipes/${id}`, {
       method: "PATCH",
@@ -211,6 +265,19 @@ export const recipes = {
       method: "PUT",
       body: JSON.stringify({ steps }),
     }),
+  // Aperçu d'une recette lue sur une page web : n'enregistre rien. Chaque
+  // tentative valide compte dans le quota du jour (10 par utilisateur).
+  importPreview: (url: string) =>
+    request<ImportPreview>("/recipes/import/preview", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    }),
+  // Enregistre le brouillon relu : crée les ingrédients manquants puis la recette.
+  importConfirm: (payload: ImportConfirmPayload) =>
+    request<ImportConfirmResult>("/recipes/import/confirm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const ingredients = {
@@ -226,7 +293,7 @@ export const ingredients = {
     }),
   update: (
     id: string,
-    data: { defaultUnit?: Unit; gramsPerTablespoon?: number },
+    data: { name?: string; defaultUnit?: Unit; gramsPerTablespoon?: number },
   ) =>
     request<Ingredient>(`/ingredients/${id}`, {
       method: "PATCH",

@@ -1,23 +1,37 @@
-# Normalisation des fins de ligne : LF dans le dépôt, conversion automatique au checkout
+# Normalisation des fins de ligne : LF dans le dépôt et dans la copie de travail
+# (Prettier attend du LF ; sans cela, core.autocrlf=true sous Windows réécrit en CRLF)
 * text=auto
 
+# Code et configuration
 *.ts    text eol=lf
 *.tsx   text eol=lf
+*.mts   text eol=lf
+*.cts   text eol=lf
 *.js    text eol=lf
 *.mjs   text eol=lf
 *.cjs   text eol=lf
 *.json  text eol=lf
-*.md    text eol=lf
-*.yml   text eol=lf
-*.yaml  text eol=lf
 *.css   text eol=lf
 *.html  text eol=lf
 *.svg   text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
 *.sh    text eol=lf
+*.sql   text eol=lf
+*.properties text eol=lf
 *.env*  text eol=lf
-.gitignore text eol=lf
 Dockerfile text eol=lf
 
+# Fichiers de configuration sans extension
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.prettierrc text eol=lf
+.prettierignore text eol=lf
+.editorconfig text eol=lf
+.husky/* text eol=lf
+
+# Binaires : jamais normalisés
 *.png   binary
 *.jpg   binary
 *.jpeg  binary

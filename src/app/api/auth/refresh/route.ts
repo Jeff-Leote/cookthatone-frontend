@@ -1,9 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-const BACKEND =
-  process.env.API_URL ??
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:3000";
+const BACKEND = process.env.API_URL ?? "http://localhost:3000";
 
 const COOKIE = "cto_refresh";
 const COOKIE_MAX_AGE = 7 * 24 * 60 * 60;
@@ -54,7 +51,7 @@ export async function POST(req: NextRequest) {
   response.cookies.set(COOKIE, data.refresh_token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: "strict",
     path: "/api/auth/",
     maxAge: COOKIE_MAX_AGE,
   });

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Link2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { CharacterCount } from "@/components/ui/CharacterCount";
 import { Field } from "@/components/ui/Field";
 import { AddIngredientDialog } from "./AddIngredientDialog";
 import {
@@ -14,9 +15,21 @@ import {
   recipes as recipesApi,
 } from "@/lib/api";
 import { UNIT_LABEL } from "@/lib/format";
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_STEP_LENGTH,
+  MAX_TITLE_LENGTH,
+} from "@/lib/limits";
 import type { Ingredient, Unit } from "@/lib/types";
 import { ingredientUnits, usesSpoonEstimate } from "@/lib/units";
+import {
+  SOURCE_URL_ERROR_MESSAGE,
+  isSourceUrlError,
+  sourceUrlForCreate,
+  sourceUrlForUpdate,
+} from "@/lib/source-url";
 import { useSlowRequest } from "@/lib/useSlowRequest";
+import { apiErrorText } from "@/lib/validation-messages";
 
 interface IngredientRow {
   key: string;
@@ -29,6 +42,8 @@ interface StepRow {
   key: string;
   instruction: string;
 }
+
+const SOURCE_URL_FIELD_ID = "recipe-source-url";
 
 function newKey() {
   return crypto.randomUUID();
@@ -43,6 +58,12 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
   const [prepTimeMin, setPrepTimeMin] = useState("");
   const [cookTimeMin, setCookTimeMin] = useState("");
   const [servings, setServings] = useState("4");
+  const [sourceUrl, setSourceUrl] = useState("");
+  // Source telle qu'elle était à l'ouverture : sert à ne l'envoyer que si elle change.
+  const [originalSourceUrl, setOriginalSourceUrl] = useState<string | null>(
+    null,
+  );
+  const [sourceUrlError, setSourceUrlError] = useState<string | null>(null);
   const [ingredientRows, setIngredientRows] = useState<IngredientRow[]>([]);
   const [stepRows, setStepRows] = useState<StepRow[]>([]);
   // Lignes telles qu'elles étaient à l'ouverture : permet de n'enregistrer que
@@ -77,6 +98,8 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
         setPrepTimeMin(r.prepTimeMin?.toString() ?? "");
         setCookTimeMin(r.cookTimeMin?.toString() ?? "");
         setServings(r.servings.toString());
+        setSourceUrl(r.sourceUrl ?? "");
+        setOriginalSourceUrl(r.sourceUrl ?? null);
         const rows =
           r.recipeIngredients?.map((ri) => ({
             key: newKey(),
@@ -161,11 +184,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
       ]);
       setAddIngredientOpen(false);
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Impossible de créer cet ingrédient.",
-      );
+      setError(apiErrorText(err, "Impossible de créer cet ingrédient."));
       setAddIngredientOpen(false);
     }
   }
@@ -197,6 +216,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setSourceUrlError(null);
 
     if (!title.trim()) {
       setError("Le titre est obligatoire.");
@@ -205,12 +225,15 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
     const validIngredientRows = ingredientRows.filter(
       (row) => row.ingredientId && Number(row.quantity) > 0,
     );
-    const steps = stepRows
-      .filter((row) => row.instruction.trim())
-      .map((row, index) => ({
-        stepOrder: index + 1,
-        instruction: row.instruction.trim(),
-      }));
+    const sentRows = stepRows
+      .map((row, index) => ({ row, number: index + 1 }))
+      .filter(({ row }) => row.instruction.trim());
+    const steps = sentRows.map(({ row }, index) => ({
+      stepOrder: index + 1,
+      instruction: row.instruction.trim(),
+    }));
+    // Les étapes vides ne partent pas : l'API numérote celles qui restent.
+    const stepNumbers = sentRows.map(({ number }) => number);
 
     setSubmitting(true);
     try {
@@ -221,6 +244,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
           prepTimeMin: prepTimeMin ? Number(prepTimeMin) : undefined,
           cookTimeMin: cookTimeMin ? Number(cookTimeMin) : undefined,
           servings: Number(servings),
+          ...sourceUrlForUpdate(sourceUrl, originalSourceUrl),
         });
 
         const currentIds = new Set(
@@ -265,6 +289,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
           prepTimeMin: prepTimeMin ? Number(prepTimeMin) : undefined,
           cookTimeMin: cookTimeMin ? Number(cookTimeMin) : undefined,
           servings: Number(servings),
+          ...sourceUrlForCreate(sourceUrl),
           ingredients: validIngredientRows.map((row) => ({
             ingredientId: row.ingredientId,
             quantity: Number(row.quantity),
@@ -275,9 +300,18 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
         router.push(`/recipes/${created.id}`);
       }
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Une erreur est survenue.",
-      );
+      if (
+        err instanceof ApiError &&
+        isSourceUrlError(err.status, err.message)
+      ) {
+        setSourceUrlError(SOURCE_URL_ERROR_MESSAGE);
+        // Le champ est loin du bouton d'envoi : on y place le focus.
+        document.getElementById(SOURCE_URL_FIELD_ID)?.focus();
+      } else {
+        setError(
+          apiErrorText(err, "Une erreur est survenue.", { stepNumbers }),
+        );
+      }
       setSubmitting(false);
     }
   }
@@ -308,6 +342,21 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
           </h1>
         </div>
 
+        {!isEdit && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+            <p className="min-w-0 flex-1 text-sm text-foreground-secondary">
+              Tu as l&apos;adresse d&apos;une recette en ligne ? Importe-la au
+              lieu de la saisir.
+            </p>
+            <Link
+              href="/recipes/import"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-surface-raised px-4 py-3 text-sm font-medium text-foreground hover:border-border-strong"
+            >
+              <Link2 size={16} aria-hidden="true" /> Importer depuis un lien
+            </Link>
+          </div>
+        )}
+
         {error && (
           <p
             role="alert"
@@ -324,6 +373,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
           <Field
             label="Titre"
             required
+            maxLength={MAX_TITLE_LENGTH}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -334,13 +384,22 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
             >
               Description
             </label>
-            <textarea
-              id="description"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus-visible:border-accent"
-            />
+            <div>
+              <textarea
+                id="description"
+                rows={3}
+                maxLength={MAX_DESCRIPTION_LENGTH}
+                aria-describedby="description-count"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="block w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus-visible:border-accent"
+              />
+              <CharacterCount
+                id="description-count"
+                length={description.length}
+                max={MAX_DESCRIPTION_LENGTH}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <Field
@@ -365,6 +424,20 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
               onChange={(e) => setServings(e.target.value)}
             />
           </div>
+          <Field
+            id={SOURCE_URL_FIELD_ID}
+            label="Adresse de la source"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            hint="Adresse de la page d'origine, commençant par https://"
+            error={sourceUrlError ?? undefined}
+            value={sourceUrl}
+            onChange={(e) => {
+              setSourceUrl(e.target.value);
+              setSourceUrlError(null);
+            }}
+          />
         </Card>
 
         <Card className="flex flex-col gap-4">
@@ -403,7 +476,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                     onChange={(e) =>
                       changeRowIngredient(row.key, e.target.value)
                     }
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   >
                     {catalogue?.map((ing) => (
                       <option key={ing.id} value={ing.id}>
@@ -425,7 +498,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                     onChange={(e) =>
                       updateIngredientRow(row.key, { quantity: e.target.value })
                     }
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   />
                 </div>
                 <div className="flex w-28 flex-col gap-1.5">
@@ -441,7 +514,7 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
                       })
                     }
                     disabled={unitOptions.length === 1 && !legacyUnit}
-                    className="w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                    className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-sm text-foreground focus-visible:border-accent"
                   >
                     {legacyUnit && (
                       <option value={row.unit}>
@@ -511,17 +584,26 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
               >
                 {index + 1}
               </span>
-              <label htmlFor={`step-${row.key}`} className="sr-only">
-                Étape {index + 1}
-              </label>
-              <textarea
-                id={`step-${row.key}`}
-                rows={2}
-                value={row.instruction}
-                onChange={(e) => updateStepRow(row.key, e.target.value)}
-                placeholder={`Étape ${index + 1}…`}
-                className="min-w-40 flex-1 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus-visible:border-accent"
-              />
+              <div className="min-w-40 flex-1">
+                <label htmlFor={`step-${row.key}`} className="sr-only">
+                  Étape {index + 1}
+                </label>
+                <textarea
+                  id={`step-${row.key}`}
+                  rows={2}
+                  maxLength={MAX_STEP_LENGTH}
+                  aria-describedby={`step-${row.key}-count`}
+                  value={row.instruction}
+                  onChange={(e) => updateStepRow(row.key, e.target.value)}
+                  placeholder={`Étape ${index + 1}…`}
+                  className="block w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-foreground focus-visible:border-accent"
+                />
+                <CharacterCount
+                  id={`step-${row.key}-count`}
+                  length={row.instruction.length}
+                  max={MAX_STEP_LENGTH}
+                />
+              </div>
               <div className="flex flex-col gap-1">
                 <Button
                   type="button"
