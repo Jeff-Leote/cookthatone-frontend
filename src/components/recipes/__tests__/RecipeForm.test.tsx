@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RecipeForm } from "../RecipeForm";
 import { ApiError } from "@/lib/api";
@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   replaceSteps: vi.fn(),
   addIngredient: vi.fn(),
+  updateIngredient: vi.fn(),
+  removeIngredient: vi.fn(),
   listIngredients: vi.fn(),
 }));
 
@@ -31,6 +33,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       get: mocks.get,
       replaceSteps: mocks.replaceSteps,
       addIngredient: mocks.addIngredient,
+      updateIngredient: mocks.updateIngredient,
+      removeIngredient: mocks.removeIngredient,
     },
     ingredients: { ...original.ingredients, list: mocks.listIngredients },
   };
@@ -392,5 +396,287 @@ describe("RecipeForm : ingrédient d'un autre utilisateur, 403 (#117)", () => {
     expect(screen.getByLabelText(/^Titre/)).toHaveValue("Tarte aux pommes");
     expect(screen.getByLabelText("Ingrédient")).toHaveValue("i1");
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecipeForm : enregistrement des lignes d'ingrédients (#131)", () => {
+  const CAP_MESSAGE = "La recette ne peut pas avoir plus de 100 ingrédients";
+  const catalogue = Array.from({ length: 101 }, (_, n) => ({
+    id: `i${n}`,
+    name: `Ingrédient ${n}`,
+    defaultUnit: "G",
+  }));
+  // Catalogue réduit pour les recettes à 100 lignes : 100 listes de 101 options
+  // ralentiraient le test sans rien prouver de plus (seul l'état des lignes compte).
+  const shortCatalogue = [catalogue[0], catalogue[100]];
+  let calls: string[];
+
+  function recipeWithLines(count: number) {
+    return recipe({
+      recipeIngredients: Array.from({ length: count }, (_, n) => ({
+        id: `ri${n}`,
+        ingredientId: `i${n}`,
+        quantity: 1,
+        unit: "G" as const,
+      })),
+    });
+  }
+
+  function deferred() {
+    let resolve!: (value?: unknown) => void;
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  // `hidden: true` : le test à 100 lignes serait trop lent avec le calcul d'accessibilité.
+  const lineSelects = () =>
+    Array.from(
+      document.querySelectorAll<HTMLSelectElement>("select[id^=ing-]"),
+    );
+  const save = () =>
+    screen.getByRole("button", { name: /^Enregistr/, hidden: true });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    calls = [];
+    mocks.listIngredients.mockResolvedValue(catalogue);
+    mocks.update.mockImplementation(async () => {
+      calls.push("update recette");
+      return recipe();
+    });
+    mocks.removeIngredient.mockImplementation(async (_id, ingredientId) => {
+      calls.push(`retrait ${ingredientId}`);
+    });
+    mocks.updateIngredient.mockImplementation(async (_id, ingredientId) => {
+      calls.push(`modification ${ingredientId}`);
+    });
+    mocks.addIngredient.mockImplementation(async (_id, data) => {
+      calls.push(`ajout ${data.ingredientId}`);
+    });
+    mocks.replaceSteps.mockImplementation(async () => {
+      calls.push("étapes");
+    });
+  });
+
+  it("une recette à 100 lignes dont on remplace une ligne s'enregistre", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(100));
+    mocks.listIngredients.mockResolvedValue(shortCatalogue);
+    render(<RecipeForm recipeId="r1" />);
+    await waitFor(() => expect(lineSelects()).toHaveLength(100));
+    const selects = lineSelects();
+    expect(selects).toHaveLength(100);
+    fireEvent.change(selects[0], { target: { value: "i100" } });
+    fireEvent.click(save());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/recipes/r1"));
+    expect(mocks.removeIngredient).toHaveBeenCalledWith("r1", "i0");
+    expect(mocks.addIngredient).toHaveBeenCalledWith("r1", {
+      ingredientId: "i100",
+      quantity: 1,
+      unit: "G",
+    });
+    expect(calls).toEqual([
+      "update recette",
+      "retrait i0",
+      "ajout i100",
+      "étapes",
+    ]);
+  }, 20000);
+
+  it("envoie les retraits, puis les modifications, puis les ajouts, puis les étapes", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(3));
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    // Saisie volontairement dans le désordre : ajout, modification, retrait.
+    await user.click(
+      screen.getByRole("button", { name: /Ajouter un ingrédient/ }),
+    );
+    await user.selectOptions(screen.getAllByLabelText("Ingrédient")[3], "i50");
+    await user.clear(screen.getAllByLabelText("Quantité")[1]);
+    await user.type(screen.getAllByLabelText("Quantité")[1], "250");
+    await user.click(
+      screen.getAllByRole("button", { name: "Retirer cet ingrédient" })[0],
+    );
+    await user.click(save());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/recipes/r1"));
+    expect(calls).toEqual([
+      "update recette",
+      "retrait i0",
+      "modification i1",
+      "ajout i50",
+      "étapes",
+    ]);
+  });
+
+  it("n'envoie la requête suivante qu'une fois la précédente terminée", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(2));
+    const firstRemoval = deferred();
+    mocks.removeIngredient.mockImplementationOnce(() => firstRemoval.promise);
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(
+      screen.getAllByRole("button", { name: "Retirer cet ingrédient" })[1],
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: "Retirer cet ingrédient" })[0],
+    );
+    await user.click(save());
+
+    await waitFor(() =>
+      expect(mocks.removeIngredient).toHaveBeenCalledTimes(1),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mocks.removeIngredient).toHaveBeenCalledTimes(1);
+    expect(mocks.replaceSteps).not.toHaveBeenCalled();
+
+    firstRemoval.resolve();
+    await waitFor(() =>
+      expect(mocks.removeIngredient).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/recipes/r1"));
+  });
+
+  it("bloque le bouton pendant l'enregistrement et montre l'avancement", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(1));
+    const pendingRemoval = deferred();
+    mocks.removeIngredient.mockImplementation(() => pendingRemoval.promise);
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(
+      screen.getByRole("button", { name: "Retirer cet ingrédient" }),
+    );
+    await user.click(save());
+
+    const button = await screen.findByRole("button", {
+      name: "Enregistrement (0 sur 1)…",
+    });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.removeIngredient).toHaveBeenCalledTimes(1);
+
+    pendingRemoval.resolve();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/recipes/r1"));
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refus du plafond : message de l'API, saisie gardée, ce qui est enregistré est dit", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(100));
+    mocks.listIngredients.mockResolvedValue(shortCatalogue);
+    mocks.addIngredient.mockRejectedValue(new ApiError(400, CAP_MESSAGE));
+    render(<RecipeForm recipeId="r1" />);
+    const titleField = await screen.findByDisplayValue("Tarte aux pommes");
+    await waitFor(() => expect(lineSelects()).toHaveLength(100));
+    fireEvent.click(screen.getByText(/Ajouter un ingrédient/));
+    fireEvent.change(lineSelects()[100], {
+      target: { value: "i100" },
+    });
+    fireEvent.change(titleField, {
+      target: { value: "Nouveau titre" },
+    });
+    fireEvent.click(save());
+
+    const alert = (await screen.findByText(CAP_MESSAGE)).closest(
+      "[role=alert]",
+    );
+    expect(alert).toHaveTextContent(CAP_MESSAGE);
+    expect(alert).toHaveTextContent(
+      "informations de la recette enregistrées, 0 changement d'ingrédients sur 1, étapes pas encore enregistrées",
+    );
+    expect(titleField).toHaveValue("Nouveau titre");
+    expect(lineSelects()).toHaveLength(101);
+    expect(lineSelects()[100]).toHaveValue("i100");
+    expect(mocks.replaceSteps).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(save()).toBeEnabled();
+  }, 20000);
+
+  it("échec partiel : un nouvel enregistrement ne renvoie pas ce qui est déjà fait", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(2));
+    mocks.addIngredient.mockRejectedValueOnce(new ApiError(400, CAP_MESSAGE));
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(
+      screen.getAllByRole("button", { name: "Retirer cet ingrédient" })[0],
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Ajouter un ingrédient/ }),
+    );
+    await user.selectOptions(screen.getAllByLabelText("Ingrédient")[1], "i50");
+    await user.click(save());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "informations de la recette enregistrées, 1 changement d'ingrédients sur 2",
+    );
+    expect(calls).toEqual(["update recette", "retrait i0"]);
+
+    await user.click(save());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/recipes/r1"));
+    // Le retrait n'est pas rejoué (il recevrait un 404) : seul l'ajout repart.
+    expect(mocks.removeIngredient).toHaveBeenCalledTimes(1);
+    expect(mocks.addIngredient).toHaveBeenCalledTimes(2);
+    expect(calls.at(-1)).toBe("étapes");
+  });
+
+  it("échec sur les étapes : dit que les lignes sont enregistrées", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(1));
+    mocks.replaceSteps.mockRejectedValue(new ApiError(500, "Erreur serveur"));
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(save());
+    const alert = await screen.findByRole("alert", { hidden: true });
+    expect(alert).toHaveTextContent("Erreur serveur");
+    expect(alert).toHaveTextContent(
+      "informations et ingrédients enregistrés, étapes pas encore enregistrées",
+    );
+  });
+
+  it("serveur occupé (503) : message de l'API, saisie gardée, bouton bloqué un instant", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(1));
+    mocks.addIngredient.mockRejectedValueOnce(
+      new ApiError(503, "Le serveur est occupé : réessaie dans un instant", {
+        retryAfterSeconds: 1,
+      }),
+    );
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(
+      screen.getByRole("button", { name: /Ajouter un ingrédient/ }),
+    );
+    await user.selectOptions(screen.getAllByLabelText("Ingrédient")[1], "i50");
+    await user.click(save());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Le serveur est occupé : réessaie dans un instant",
+    );
+    expect(screen.getAllByLabelText("Ingrédient")).toHaveLength(2);
+    expect(save()).toBeDisabled();
+    await waitFor(() => expect(save()).toBeEnabled(), { timeout: 3000 });
+  });
+
+  it("limiteur de débit (429) : texte fixe en français", async () => {
+    mocks.get.mockResolvedValue(recipeWithLines(1));
+    mocks.removeIngredient.mockRejectedValueOnce(
+      new ApiError(429, "ThrottlerException: Too Many Requests"),
+    );
+    const user = userEvent.setup();
+    render(<RecipeForm recipeId="r1" />);
+    await screen.findAllByLabelText("Ingrédient");
+    await user.click(
+      screen.getByRole("button", { name: "Retirer cet ingrédient" }),
+    );
+    await user.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Trop de demandes en peu de temps : réessaie dans une minute",
+    );
   });
 });
