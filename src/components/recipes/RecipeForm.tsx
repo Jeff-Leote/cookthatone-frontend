@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Link2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -28,6 +28,8 @@ import {
   sourceUrlForCreate,
   sourceUrlForUpdate,
 } from "@/lib/source-url";
+import { busyErrorText, isBusyError, retryDelayMs } from "@/lib/stock-busy";
+import { useRetryLock } from "@/lib/useRetryLock";
 import { useSlowRequest } from "@/lib/useSlowRequest";
 import { apiErrorText } from "@/lib/validation-messages";
 
@@ -44,6 +46,28 @@ interface StepRow {
 }
 
 const SOURCE_URL_FIELD_ID = "recipe-source-url";
+
+type SavedRows = Map<string, { quantity: number; unit: Unit }>;
+
+// Un changement de ligne d'ingrédient, envoyé seul à l'API. `apply` reporte le
+// changement dans la copie locale des lignes déjà enregistrées.
+interface LineChange {
+  run: () => Promise<unknown>;
+  apply: (saved: SavedRows) => void;
+}
+
+// Ce qui est déjà enregistré quand l'envoi s'interrompt. Sert à le dire à
+// l'utilisateur : l'envoi n'est pas atomique, il reprend là où il s'est arrêté.
+function interruptionNote(
+  stage: "lines" | "steps",
+  done: number,
+  total: number,
+): string {
+  if (stage === "steps") {
+    return "Enregistrement interrompu : informations et ingrédients enregistrés, étapes pas encore enregistrées. Enregistre à nouveau pour envoyer les étapes.";
+  }
+  return `Enregistrement interrompu : informations de la recette enregistrées, ${done} changement${done > 1 ? "s" : ""} d'ingrédients sur ${total}, étapes pas encore enregistrées. Enregistre à nouveau pour envoyer la suite.`;
+}
 
 function newKey() {
   return crypto.randomUUID();
@@ -76,8 +100,23 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
   const isSlow = useSlowRequest(submitting);
+  const retryLock = useRetryLock();
+  // Avancement des lignes d'ingrédients, une fois les informations enregistrées.
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Ce qui est déjà enregistré quand l'envoi s'arrête en cours de route.
+  const [errorNote, setErrorNote] = useState<string | null>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
   const [addIngredientOpen, setAddIngredientOpen] = useState(false);
+
+  // L'alerte est en haut du formulaire, le bouton d'envoi tout en bas : on la
+  // ramène à l'écran pour qu'un refus ne passe pas inaperçu.
+  useEffect(() => {
+    if (error) alertRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, errorNote]);
 
   useEffect(() => {
     ingredientsApi
@@ -215,7 +254,9 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting || retryLock.isLocked("submit")) return;
     setError(null);
+    setErrorNote(null);
     setSourceUrlError(null);
 
     if (!title.trim()) {
@@ -236,16 +277,26 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
     const stepNumbers = sentRows.map(({ number }) => number);
 
     setSubmitting(true);
+    // Où en est l'enregistrement, pour dire ce qui est déjà fait en cas d'échec.
+    let stage: "info" | "lines" | "steps" = "info";
+    let linesDone = 0;
+    let linesTotal = 0;
     try {
       if (isEdit && recipeId) {
+        const sourcePatch = sourceUrlForUpdate(sourceUrl, originalSourceUrl);
         await recipesApi.update(recipeId, {
           title: title.trim(),
           description: description.trim() || undefined,
           prepTimeMin: prepTimeMin ? Number(prepTimeMin) : undefined,
           cookTimeMin: cookTimeMin ? Number(cookTimeMin) : undefined,
           servings: Number(servings),
-          ...sourceUrlForUpdate(sourceUrl, originalSourceUrl),
+          ...sourcePatch,
         });
+        // La source est enregistrée : un nouvel essai la compare à cette valeur.
+        if ("sourceUrl" in sourcePatch) {
+          setOriginalSourceUrl(sourcePatch.sourceUrl ?? null);
+        }
+        stage = "lines";
 
         const currentIds = new Set(
           validIngredientRows.map((row) => row.ingredientId),
@@ -264,22 +315,63 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
               original.unit !== row.unit)
           );
         });
-        await Promise.all([
-          ...toRemove.map((id) => recipesApi.removeIngredient(recipeId, id)),
-          ...toUpdate.map((row) =>
-            recipesApi.updateIngredient(recipeId, row.ingredientId, {
-              quantity: Number(row.quantity),
-              unit: row.unit,
-            }),
-          ),
-          ...toAdd.map((row) =>
-            recipesApi.addIngredient(recipeId, {
-              ingredientId: row.ingredientId,
-              quantity: Number(row.quantity),
-              unit: row.unit,
-            }),
-          ),
-        ]);
+        // Une requête à la fois, dans cet ordre : les retraits libèrent la place
+        // avant les ajouts (plafond de 100 lignes), l'API traite les écritures
+        // d'une recette l'une après l'autre (des requêtes simultanées
+        // attendraient un verrou, jusqu'au refus « serveur occupé ») et chaque
+        // requête compte pour le limiteur de débit. Si l'une échoue, on s'arrête
+        // et on sait exactement ce qui est enregistré.
+        const changes: LineChange[] = [
+          ...toRemove.map((id) => ({
+            run: () => recipesApi.removeIngredient(recipeId, id),
+            apply: (saved: SavedRows) => {
+              saved.delete(id);
+            },
+          })),
+          ...toUpdate.map((row) => {
+            const quantity = Number(row.quantity);
+            return {
+              run: () =>
+                recipesApi.updateIngredient(recipeId, row.ingredientId, {
+                  quantity,
+                  unit: row.unit,
+                }),
+              apply: (saved: SavedRows) => {
+                saved.set(row.ingredientId, { quantity, unit: row.unit });
+              },
+            };
+          }),
+          ...toAdd.map((row) => {
+            const quantity = Number(row.quantity);
+            return {
+              run: () =>
+                recipesApi.addIngredient(recipeId, {
+                  ingredientId: row.ingredientId,
+                  quantity,
+                  unit: row.unit,
+                }),
+              apply: (saved: SavedRows) => {
+                saved.set(row.ingredientId, { quantity, unit: row.unit });
+              },
+            };
+          }),
+        ];
+        linesTotal = changes.length;
+        setProgress({ done: 0, total: linesTotal });
+        // Copie des lignes enregistrées, tenue à jour au fil des succès : après
+        // un échec, le prochain enregistrement ne renvoie que le reste.
+        const saved: SavedRows = new Map(originalRows);
+        try {
+          for (const change of changes) {
+            await change.run();
+            change.apply(saved);
+            linesDone += 1;
+            setProgress({ done: linesDone, total: linesTotal });
+          }
+        } finally {
+          setOriginalRows(new Map(saved));
+        }
+        stage = "steps";
         await recipesApi.replaceSteps(recipeId, steps);
         router.push(`/recipes/${recipeId}`);
       } else {
@@ -309,9 +401,16 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
         document.getElementById(SOURCE_URL_FIELD_ID)?.focus();
       } else {
         setError(
-          apiErrorText(err, "Une erreur est survenue.", { stepNumbers }),
+          busyErrorText(err) ??
+            apiErrorText(err, "Une erreur est survenue.", { stepNumbers }),
         );
+        if (stage !== "info") {
+          setErrorNote(interruptionNote(stage, linesDone, linesTotal));
+        }
       }
+      // Un refus « réessaie dans un instant » bloque brièvement le bouton.
+      if (isBusyError(err)) retryLock.lock("submit", retryDelayMs(err));
+      setProgress(null);
       setSubmitting(false);
     }
   }
@@ -358,12 +457,14 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
         )}
 
         {error && (
-          <p
+          <div
+            ref={alertRef}
             role="alert"
-            className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+            className="flex flex-col gap-1 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
           >
-            {error}
-          </p>
+            <p>{error}</p>
+            {errorNote && <p>{errorNote}</p>}
+          </div>
         )}
 
         <Card className="flex flex-col gap-4">
@@ -647,7 +748,9 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
         </Card>
 
         <div className="flex flex-col gap-2">
-          {isSlow && (
+          {/* Après les informations, le serveur est réveillé : l'attente
+              restante est celle des lignes d'ingrédients, comptées sur le bouton. */}
+          {isSlow && !progress && (
             <p role="status" className="text-xs text-foreground-secondary">
               Le serveur se réveille, encore quelques secondes…
             </p>
@@ -660,9 +763,16 @@ export function RecipeForm({ recipeId }: { recipeId?: string }) {
             >
               Annuler
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button
+              type="submit"
+              disabled={submitting || retryLock.isLocked("submit")}
+            >
               <Check size={16} aria-hidden="true" />{" "}
-              {submitting ? "Enregistrement…" : "Enregistrer"}
+              {submitting
+                ? progress && progress.total > 0
+                  ? `Enregistrement (${progress.done} sur ${progress.total})…`
+                  : "Enregistrement…"
+                : "Enregistrer"}
             </Button>
           </div>
         </div>
